@@ -172,9 +172,7 @@ secondary comparison signals:
 ```python
 from dochazard.formats import get_registry
 
-comparison = get_registry().compare_signals(
-    payload, extension=".jpg", declared_mime="image/jpeg"
-)
+comparison = get_registry().compare_signals(payload, extension=".jpg", declared_mime="image/jpeg")
 assert not comparison.consistent
 ```
 
