@@ -7,7 +7,7 @@
 - No mandatory system service, database, container or cloud account.
 
 Optional external tools are detected by `dochazard doctor` but are not
-required in 0.3:
+required in 1.0:
 
 - `qpdf`
 - `pdfinfo` (Poppler)
@@ -36,7 +36,7 @@ dochazard doctor
 Expected version output:
 
 ```text
-dochazard 0.3.0
+dochazard 1.0.0
 ```
 
 ## Development installation
@@ -86,7 +86,7 @@ Missing optional tools only produce `WARN` lines in `dochazard doctor`.
 | `python3: command not found` | Install Python 3.12+ and ensure it is on `PATH` |
 | `externally-managed-environment` | Use a virtual environment |
 | `doctor` reports output directory failure | Choose a writable `output_dir` in `dochazard.toml` or with environment variables |
-| Optional tool reported missing | Install it or ignore the warning; 0.3 does not require it |
+| Optional tool reported missing | Install it or ignore the warning; 1.0 does not require it |
 
 ## Uninstallation
 

@@ -37,6 +37,9 @@ class ProcessorManager:
             return False
         return adapter.check()
 
+    def adapter_for(self, name: str) -> ProcessorAdapter | None:
+        return self._adapters.get(name)
+
     def run(self, name: str, path: str, operation: str) -> ProcessorResult:
         adapter = self._adapters.get(name)
         if adapter is None:

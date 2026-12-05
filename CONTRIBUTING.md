@@ -31,7 +31,7 @@ pytest
 
 ## What to contribute
 
-Useful contributions in the 0.3 phase:
+Useful contributions in the 1.0 phase:
 
 - Bug fixes in the object model, serializer, parser, loader, xref, validator,
   module library or transformation engine.

@@ -55,7 +55,7 @@ def test_every_module_has_complete_metadata(registry: ModuleRegistry) -> None:
         assert manifest.expected_document_behavior.strip()
         assert manifest.expected_security_behavior.strip()
         assert manifest.references
-        assert manifest.version == "0.3.0"
+        assert manifest.version == "1.0.0"
         assert manifest.category == module.category
         assert manifest.expected_structurally_valid is True
         payload = manifest.to_dict()

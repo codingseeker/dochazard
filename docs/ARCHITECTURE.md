@@ -1,7 +1,8 @@
 # Architecture
 
-This document describes the implemented architecture of DocHazard 0.3.0.
-Components from later phases are explicitly marked as future work.
+This document describes the implemented architecture of DocHazard 1.0.0.
+Components from earlier phases are implemented and documented here; no
+placeholder implementations are shipped.
 
 ## 1. Design goals
 
@@ -62,6 +63,25 @@ dochazard/
 │   ├── structure.py     dictionary/object ordering and renumbering
 │   ├── compression.py   Flate stream compression
 │   └── malformed.py     controlled malformed transforms
+├── callback/
+│   ├── base.py          callback event model and configuration
+│   ├── client.py        controlled callback client
+│   ├── receiver.py      local callback receiver
+│   ├── store.py         callback event storage
+│   └── correlation.py   correlation identifier generation
+├── campaign/
+│   ├── base.py          campaign configuration
+│   ├── config.py        campaign configuration loader
+│   ├── engine.py        campaign execution
+│   └── result.py        campaign test and result models
+├── processors/
+│   ├── base.py          processor contracts
+│   ├── adapters.py      qpdf/pdfinfo/pdftotext/mutool adapters
+│   └── manager.py       processor manager
+├── reports/
+│   └── __init__.py      JSON and Markdown report builders
+├── differential/
+│   └── __init__.py      processor and structural comparison
 └── utils/
     ├── filesystem.py    path resolution, atomic writes, PDF discovery
     ├── hashing.py       SHA-256 helpers
@@ -69,8 +89,9 @@ dochazard/
     └── logging.py       text/JSON logger configuration
 ```
 
-Not present in 0.3: `callback/`, `campaign/`, `targets/`, `reporting/` and
-`payloads/`. No placeholder implementations are shipped.
+Present in 1.0: `callback/`, `campaign/`, `processors/`, `reports/` and
+`differential/`. The `payloads/` namespace is not part of the implemented
+package. No placeholder implementations are shipped.
 
 ## 3. Core object model
 
@@ -335,16 +356,18 @@ Unknown keys are rejected to catch typos. Values are validated in `Config`.
 `utils/logging.py` configures the `dochazard` logger tree with a text or JSON
 formatter on stderr. Command output (including JSON reports) stays on stdout.
 
-## 13. Future component boundaries
+## 13. Implemented component boundaries
 
-These boundaries are design constraints for later phases:
+These boundaries are design constraints and are enforced by tests:
 
-- **Callbacks (0.4):** generation only embeds a configured correlation URL.
-  The receiver is a separate process with localhost defaults and minimal event
-  logging.
-- **Targets (0.5):** adapters run an explicitly configured executable with an
+- **Callbacks:** generation embeds a configured correlation URL; the local
+  receiver binds to loopback by default and accepts correlation queries.
+  External callback endpoints require explicit configuration.
+- **Targets:** adapters run an explicitly configured executable with an
   argument list, timeout, bounded output and no shell.
-- **Campaigns (0.5):** orchestration isolates failures, records per-test
-  results and supports deterministic replay.
-- **Reporting (0.6):** reports are built from recorded evidence, not from
-  expected behavior or generated filenames.
+- **Campaigns:** orchestration isolates failures, records per-test results and
+  supports deterministic replay through seeds and module selection.
+- **Reporting:** reports are built from recorded evidence, not from expected
+  behavior or generated filenames.
+- **Differential:** processor results and document structures are compared to
+  reproduce observed discrepancies.

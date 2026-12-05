@@ -1,13 +1,64 @@
 from __future__ import annotations
 
+import hashlib
+import json as json_module
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
+from typing import ClassVar
 from urllib.parse import parse_qs, urlparse
 
 from dochazard.callback.base import CallbackConfig, CallbackEvent
 from dochazard.callback.store import CallbackEventStore
 
 __all__ = ["LocalCallbackReceiver"]
+
+
+def _make_handler(store: CallbackEventStore) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        store: ClassVar[CallbackEventStore]
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            query = parse_qs(parsed.query)
+            correlation_id = (query.get("correlation_id") or [""])[0]
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length > 0 else b""
+            payload: dict[str, object] = {}
+            if body:
+                try:
+                    decoded = json_module.loads(body.decode("utf-8"))
+                    if isinstance(decoded, dict):
+                        payload = decoded
+                except (ValueError, UnicodeDecodeError):
+                    payload = {}
+            event_id = str(
+                payload.get("event_id")
+                or "evt-"
+                + hashlib.sha256(self.path.encode("utf-8") + b"\x00" + body).hexdigest()[:12]
+            )
+            event = CallbackEvent(
+                event_id=event_id,
+                campaign_id=str(payload.get("campaign_id") or "local"),
+                module_id=str(payload.get("module_id") or "callback"),
+                artifact_sha256=str(payload.get("artifact_sha256") or ""),
+                correlation_id=str(payload.get("correlation_id") or correlation_id),
+                timestamp=str(payload.get("timestamp") or "1970-01-01T00:00:00Z"),
+                method="POST",
+                url=str(payload.get("url") or self.path),
+                request_metadata={"content_length": length, "correlation_id": correlation_id},
+                status="received",
+            )
+            self.store.add(event)
+            self.send_response(202)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    Handler.store = store
+    return Handler
 
 
 class LocalCallbackReceiver:
@@ -21,13 +72,14 @@ class LocalCallbackReceiver:
     def start(self) -> int:
         if self.server is not None:
             raise RuntimeError("callback receiver is already running")
-        server = ThreadingHTTPServer((self.config.host, self.config.port or 0), _Handler)
+        server = ThreadingHTTPServer(
+            (self.config.host, self.config.port or 0), _make_handler(self.store)
+        )
         server.daemon_threads = True
         self.server = server
         self._thread = Thread(target=server.serve_forever, daemon=True)
         self._thread.start()
         self._stop_event.clear()
-        self._stop_event.wait()
         return int(server.server_address[1])
 
     def stop(self) -> None:
@@ -49,34 +101,3 @@ class LocalCallbackReceiver:
 
     def wait(self) -> None:
         self._stop_event.wait()
-
-
-class _Handler(BaseHTTPRequestHandler):
-    store: CallbackEventStore
-
-    def do_POST(self) -> None:
-        parsed = urlparse(self.path)
-        query = parse_qs(parsed.query)
-        correlation_id = (query.get("correlation_id") or [""])[0]
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length > 0 else b""
-        event = CallbackEvent(
-            event_id=f"evt-{abs(hash((self.path, body))) % 100000000}",
-            campaign_id="local",
-            module_id="callback",
-            artifact_sha256="",
-            correlation_id=correlation_id,
-            timestamp="1970-01-01T00:00:00Z",
-            method="POST",
-            url=self.path,
-            request_metadata={"content_length": length},
-            status="received",
-        )
-        self.store.add(event)
-        self.send_response(202)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(b"{}")
-
-    def log_message(self, format: str, *args: object) -> None:
-        return

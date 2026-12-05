@@ -1,8 +1,8 @@
 # Usage
 
-This guide covers DocHazard 0.3.0: the PDF foundation, the module library and
-the transformation engine. Callback infrastructure, campaigns, processor
-adapters and reports are not available yet.
+This guide covers DocHazard 1.0: the PDF foundation, the module library, the
+transformation engine, the callback infrastructure, campaigns, processor
+adapters and reports.
 
 ## Global options
 
@@ -366,12 +366,32 @@ JSON log records contain a timestamp, level, logger, message and any structured
 fields. Logs go to stderr and never replace command output on stdout. Generation,
 transformation and validation emit INFO/DEBUG records when `--verbose` is used.
 
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `dochazard doctor` | Environment, module and transformation checks |
+| `dochazard modules list`, `modules info`, `modules categories` | Module library inspection |
+| `dochazard generate` | Foundation or module artifact generation |
+| `dochazard transform` | Transformation pipelines and validity classification |
+| `dochazard validate` | Structural validation |
+| `dochazard config show`, `config path` | Configuration inspection |
+| `dochazard callback start`, `callback stop`, `callback events`, `callback send` | Controlled local callback workflow |
+| `dochazard campaign create`, `campaign run`, `campaign status`, `campaign report` | Campaign workflow |
+| `dochazard targets list`, `targets check` | Processor adapter checks |
+| `dochazard report` | JSON or Markdown campaign report |
+| `dochazard differential` | Processor result and document structure comparison |
+
+See [EXAMPLES.md](EXAMPLES.md) for complete command sequences.
+
 ## Safety reminders
 
 - Do not open generated documents automatically.
 - Use a dedicated output directory.
 - Record artifact hashes for evidence.
 - Do not use DocHazard outside authorized scope.
-- Version 0.3 performs no network operations and invokes no subprocesses.
+- Version 1.0 performs no network operations and invokes no subprocesses.
+  Callback and target components require explicit configuration and local
+  loopback defaults.
 - Malformed artifacts should only be processed in an isolated environment.
 - A generated or accepted document is not proof of a vulnerability.

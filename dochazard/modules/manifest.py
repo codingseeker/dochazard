@@ -59,7 +59,7 @@ class ModuleManifest:
     required_configuration: tuple[str, ...] = ()
     references: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
-    version: str = "0.3.0"
+    version: str = "1.0.0"
     expected_structurally_valid: bool = True
     notes: tuple[str, ...] = ()
 

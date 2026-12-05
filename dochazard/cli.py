@@ -67,9 +67,10 @@ app = typer.Typer(
     name=APP_NAME,
     help=(
         "Offensive PDF security testing and research framework.\n\n"
-        "Version 0.3 implements the PDF object model, deterministic serialization, "
+        "Version 1.0 implements the PDF object model, deterministic serialization, "
         "the security test module library, structural validation, transformation "
-        "pipelines, configuration and logging."
+        "pipelines, callback infrastructure, campaign engine, processor adapters, "
+        "reporting and logging."
     ),
     no_args_is_help=True,
     add_completion=False,
@@ -79,13 +80,11 @@ modules_app = typer.Typer(help="List and inspect PDF security test modules.")
 callback_app = typer.Typer(help="Run local callback receivers and send controlled callback events.")
 campaign_app = typer.Typer(help="Create, run and report on DocHazard campaigns.")
 targets_app = typer.Typer(help="List and check configured PDF target processors.")
-differential_app = typer.Typer(help="Compare PDF processor results and document structures.")
 app.add_typer(config_app, name="config")
 app.add_typer(modules_app, name="modules")
 app.add_typer(callback_app, name="callback")
 app.add_typer(campaign_app, name="campaign")
 app.add_typer(targets_app, name="targets")
-app.add_typer(differential_app, name="differential")
 
 
 @dataclass(slots=True)
@@ -374,7 +373,7 @@ def doctor(
             "required": False,
             "ok": not state.config.network_enabled,
             "detail": (
-                "enabled by configuration (no network code runs in version 0.3)"
+                "enabled by configuration (no network code runs in version 1.0)"
                 if state.config.network_enabled
                 else "disabled"
             ),
@@ -1021,10 +1020,14 @@ def callback_start(
     )
     address = receiver.start()
     _callback_receiver = receiver
-    typer.echo(f"listening: {address}")
-    receiver.wait()
-    receiver.stop()
-    _callback_receiver = None
+    typer.echo(f"listening: {host}:{address}")
+    try:
+        receiver.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        receiver.stop()
+        _callback_receiver = None
 
 
 @callback_app.command("stop")
@@ -1122,6 +1125,9 @@ def campaign_run(
     config: Path = typer.Option(
         ..., "--config", "-c", exists=True, readable=True, help="Campaign configuration file."
     ),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
 ) -> None:
     state = _state(ctx)
     del state
@@ -1137,7 +1143,8 @@ def campaign_run(
     _last_campaign_result = result
     if result.status == "failed":
         raise typer.Exit(code=1)
-    _json(result.to_dict())
+    if json_output:
+        _json(result.to_dict())
 
 
 @campaign_app.command("status")
@@ -1272,9 +1279,14 @@ def report(
 @app.command(name="differential", help="Compare PDF processor results and document structures.")
 def differential_run(
     ctx: typer.Context,
-    artifact: Path = typer.Argument(..., exists=True, readable=True, help="Artifact PDF file."),
+    artifact: Path = typer.Option(
+        ..., "--artifact", "-a", exists=True, readable=True, help="Artifact PDF file."
+    ),
     processors: str = typer.Option("pdfinfo", help="Comma-separated processor names."),
     operation: str = typer.Option("info", help="Processor operation."),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
 ) -> None:
     state = _state(ctx)
     del state
@@ -1283,7 +1295,14 @@ def differential_run(
     for name in [item for item in processors.split(",") if item]:
         if not manager.check(name):
             continue
-        result = manager.run(name, str(artifact), operation)
+        adapter = manager.adapter_for(name)
+        if adapter is None or operation not in adapter.spec.supported_operations:
+            continue
+        result = adapter.run(str(artifact), operation)
         results.append(result)
     comparison = compare_processor_results(tuple(results))
-    _json(comparison.to_dict())
+    if json_output:
+        _json(comparison.to_dict())
+        return
+    typer.echo(f"status: {comparison.status}")
+    typer.echo(f"differences: {list(comparison.differences)}")

@@ -4,10 +4,10 @@ import json
 
 import pytest
 
+from dochazard.callback import CallbackClient, CallbackConfig, CallbackEventStore
 from dochazard.campaign import CampaignConfig, load_campaign
 from dochazard.campaign.base import CampaignError
 from dochazard.campaign.engine import run_campaign
-from dochazard.callback import CallbackClient, CallbackConfig, CallbackEventStore
 from dochazard.modules.registry import get_registry
 from dochazard.processors import create_processor_manager
 
@@ -32,11 +32,25 @@ def _config(**overrides: object) -> CampaignConfig:
 
 def test_campaign_config_rejects_invalid_values() -> None:
     with pytest.raises(CampaignError):
-        CampaignConfig(name="", campaign_id="camp-1", callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"))
+        CampaignConfig(
+            name="",
+            campaign_id="camp-1",
+            callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"),
+        )
     with pytest.raises(CampaignError):
-        CampaignConfig(name="camp", campaign_id="", callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"))
+        CampaignConfig(
+            name="camp",
+            campaign_id="",
+            callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"),
+        )
     with pytest.raises(CampaignError):
-        CampaignConfig(name="camp", campaign_id="camp", modules=(), transforms_level=5, callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"))
+        CampaignConfig(
+            name="camp",
+            campaign_id="camp",
+            modules=(),
+            transforms_level=5,
+            callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"),
+        )
 
 
 def test_campaign_loader_reads_json(tmp_path) -> None:

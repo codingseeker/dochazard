@@ -34,6 +34,7 @@ def run_campaign(
     artifact_dir: Path | None = None,
 ) -> CampaignResult:
     output = artifact_dir if artifact_dir is not None else Path(config.output_dir)
+    output.mkdir(parents=True, exist_ok=True)
     tests: list[CampaignTestResult] = []
     errors: list[str] = []
     generated_count = 0

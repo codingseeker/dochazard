@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dochazard.processors import ProcessorManager, create_processor_manager
+from dochazard.processors import create_processor_manager
 from dochazard.processors.base import ProcessorError
 
 

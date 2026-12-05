@@ -58,7 +58,9 @@ def test_campaign_run_json(tmp_path: Path) -> None:
 
 def test_campaign_report_markdown(tmp_path: Path) -> None:
     config = _campaign_path(tmp_path)
-    result = runner.invoke(app, ["campaign", "report", "--config", str(config), "--format", "markdown"])
+    result = runner.invoke(
+        app, ["campaign", "report", "--config", str(config), "--format", "markdown"]
+    )
     assert result.exit_code == 0, result.output
     assert "DocHazard Campaign Report" in result.output
 

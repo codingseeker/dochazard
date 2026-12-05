@@ -4,7 +4,12 @@ All notable changes to DocHazard are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
-## [0.3.0] - 2026-12-05
+## [1.0.0] - 2026-12-05
+
+DocHazard 1.0.0 is the stable release combining the PDF foundation, the complete
+security test module library, the transformation engine, the controlled callback
+infrastructure, the campaign engine, processor adapters, reporting and
+parser-differential comparison.
 
 ### Added
 
@@ -41,11 +46,22 @@ semantic versioning.
   transformation IDs, output validation and JSON output.
 - Module, transformation, CLI, property and regression tests.
 
+### Added
+
+- Controlled callback infrastructure: local receiver, callback client, event
+  store, correlation IDs and network-disabled mode.
+- Campaign engine with deterministic module execution, transformation levels,
+  callback observations, processor results and failure isolation.
+- Processor adapters for `qpdf`, `pdfinfo`, `pdftotext` and `mutool` with
+  availability checks, timeouts and bounded output.
+- JSON and Markdown campaign reports built from actual campaign results.
+- Parser-differential comparison of processor results and document structures.
+- CLI commands for `callback`, `campaign`, `targets`, `report` and `differential`.
+
 ### Changed
 
-- Package version is `0.3.0`.
-- The CLI help and README document the module library and transformation
-  engine instead of describing them as planned.
+- Package version is `1.0.0`.
+- The CLI help and documentation describe the complete implemented feature set.
 
 ### Security
 
@@ -59,7 +75,6 @@ semantic versioning.
 
 - Classic xref tables only; encrypted PDFs, incremental updates and xref
   streams are rejected by the loader.
-- No callback receiver, campaign engine, processor adapters or reports yet.
 - Generated artifacts do not yet have a separate per-artifact manifest file.
 
 ## [0.1.0] - 2026-12-05

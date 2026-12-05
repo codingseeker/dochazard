@@ -48,7 +48,9 @@ def test_callback_client_rejects_disabled_network() -> None:
         status="pending",
     )
     with pytest.raises(ValueError):
-        client.send(event, CallbackConfig(base_url="http://127.0.0.1:8080/callback", network_enabled=False))
+        client.send(
+            event, CallbackConfig(base_url="http://127.0.0.1:8080/callback", network_enabled=False)
+        )
 
 
 def test_callback_client_rejects_invalid_url() -> None:

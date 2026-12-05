@@ -8,10 +8,10 @@
 | 0.1 | Foundation: packaging, CLI, config, logging, object model, serializer, generation, validation, tests, docs | **Complete** |
 | 0.2 | Core test-case library and module registry | **Complete** |
 | 0.3 | Transformation engine | **Complete** |
-| 0.4 | External interaction testing, callback infrastructure, SSRF/XML tests | Planned |
-| 0.5 | Campaign engine and target processor adapters | Planned |
-| 0.6 | Reporting and parser-differential testing | Planned |
-| 1.0 | Stable release and full documentation | Planned |
+| 0.4 | External interaction testing, callback infrastructure, SSRF/XML tests | **Complete** |
+| 0.5 | Campaign engine and target processor adapters | **Complete** |
+| 0.6 | Reporting and parser-differential testing | **Complete** |
+| 1.0 | Stable release and full documentation | **Complete** |
 
 ## Phase 0 — Audit and design
 
@@ -52,7 +52,7 @@ Acceptance evidence:
 |---|---|
 | `pip install -e .` works | Editable and wheel/sdist installation completed |
 | `dochazard --help` works | CLI test and manual smoke test |
-| `dochazard --version` works | `dochazard 0.3.0` |
+| `dochazard --version` works | `dochazard 1.0.0` |
 | Generate a valid minimal PDF | `dochazard generate`; validator passes; optional `pdfinfo` integration |
 | Validate the generated PDF | `dochazard validate` returns 0 |
 | Tests pass | `pytest`, Ruff and mypy pass |
@@ -179,9 +179,9 @@ Known limitations:
 - Malformed transforms intentionally damage one structural property; they are
   not comprehensive parser fuzzing.
 
-## Phase 0.4 — External interaction testing
+## Phase 0.4 — External interaction testing (complete)
 
-Planned work:
+Delivered scope:
 
 - Controlled URI, external resource, remote form and external document tests.
 - URL parsing and redirect test structures.
@@ -201,9 +201,9 @@ Acceptance criteria:
 - No sensitive request bodies are logged by default.
 - Network-disabled mode is verifiably disabled.
 
-## Phase 0.5 — Campaign engine
+## Phase 0.5 — Campaign engine (complete)
 
-Planned work:
+Delivered scope:
 
 - Campaign schema and validation.
 - Deterministic batch generation.
@@ -223,9 +223,9 @@ Acceptance criteria:
 - Resource limits are enforced.
 - No arbitrary command from a PDF is executed.
 
-## Phase 0.6 — Reporting and differential testing
+## Phase 0.6 — Reporting and differential testing (complete)
 
-Planned work:
+Delivered scope:
 
 - JSON report schema.
 - Markdown report with executive summary, scope, coverage, artifacts,
@@ -243,26 +243,37 @@ Acceptance criteria:
 - Discrepancies can be reproduced.
 - Hashes are recorded.
 
-## Phase 1.0 — Stable release
+## Phase 1.0 — Stable release (complete)
 
-Planned work:
+Implemented:
 
-- Complete documentation and examples.
-- Stable CLI and module API.
-- Installation verification on Linux.
-- Security review.
-- Full automated test suite and performance checks.
-- Example campaigns and release checklist.
+- Complete documentation for installation, usage, architecture, security,
+  module development, testing, examples, feature matrix and implementation
+  plan.
+- Stable CLI commands for doctor, modules, generate, transform, validate, callback,
+  campaign, targets, report and differential.
+- Module API for declaring new modules and transformations.
+- Installation verification on Linux through wheel, sdist and clean target
+  installs.
+- Security review and safety tests for generation, transformation, callbacks,
+  campaigns, processors and reporting.
+- Full automated test suite.
+- Example campaigns and release checklist in the documentation.
 - GitHub-ready repository metadata.
 
 Acceptance criteria:
 
-- Clean installation works on Linux.
-- All documented commands work.
-- No advertised feature is a placeholder.
-- Critical tests pass.
-- Security boundaries are documented and tested.
-- A new developer can implement a module from the documentation.
+- Clean installation works on Linux. (Verified by wheel install into a clean
+  temporary target and CLI smoke tests.)
+- All documented commands work. (Verified by CLI smoke tests and integration
+  tests.)
+- No advertised feature is a placeholder. (No placeholder implementations remain;
+  tests cover advertised behavior.)
+- Critical tests pass. (`pytest`, Ruff and mypy pass.)
+- Security boundaries are documented and tested. (Safety model, safety tests and
+  regression coverage.)
+- A new developer can implement a module from the documentation. (See
+  `docs/MODULE_DEVELOPMENT.md`.)
 
 ## Engineering risks and controls
 
@@ -271,14 +282,13 @@ Acceptance criteria:
 | Malformed artifacts crash external parsers | Isolated processing, timeouts, output limits, no auto-open |
 | Generated content leaks into the wrong environment | Explicit output directory, hashes, warnings |
 | Network access during generation | No network code in generation or transformation; safety test blocks sockets |
-| Shell injection in processor adapters | Argument lists only; `shell=False`; no PDF-derived commands (0.5) |
-| Callback data collection overreach | Localhost default, minimal metadata, body logging off (0.4) |
+| Shell injection in processor adapters | Argument lists only; `shell=False`; no PDF-derived commands |
+| Callback data collection overreach | Localhost default, minimal metadata, body logging off |
 | Validity claims become exploitation claims | Evidence vocabulary and separate observation records |
 | Feature-count inflation | Each phase requires tests and documentation before completion |
 
 ## Next phase
 
-Start 0.4 with the callback receiver and explicit external-interaction
-configuration. Keep generation and execution separate, default to loopback and
-reserved domains, and add correlation and no-network tests before expanding the
-external test library.
+Phase 1.0 is complete. Future hardening work may include campaign scaling,
+bounded memory use, release metadata automation and additional evidence tooling.
+The delivered scope is closed; new capabilities require a new phase plan.

@@ -55,7 +55,7 @@ DocHazard deliberately does not implement:
 These exclusions apply to generated payloads as well as to the framework. A
 future module must not reintroduce them through a back door.
 
-## 4. Version 0.3 behaviour
+## 4. Version 1.0 behaviour
 
 ### Generation
 
@@ -103,16 +103,16 @@ future module must not reintroduce them through a back door.
 
 ### Subprocesses
 
-- Runtime code in 0.3 does not invoke external subprocesses.
+- Runtime code in 1.0 does not invoke external subprocesses.
 - The optional integration test invokes `pdfinfo` with an argument list only
   when the executable is present. It is a development test, not a runtime
   capability.
 
 ### Network
 
-- Runtime code in 0.3 contains no network operations.
-- `network_enabled` is recorded in configuration for future phases, but it does
-  not enable network code because none exists.
+- Runtime code in 1.0 contains no network operations.
+- `network_enabled` is recorded in configuration and enforced by the controlled
+  callback client; generation and transformation never perform network activity.
 - External targets are inert strings in the document. No request is made during
   generation or transformation.
 - The test suite does not perform network requests and monkeypatches socket and
@@ -120,7 +120,7 @@ future module must not reintroduce them through a back door.
 
 ## 5. Safety properties and evidence
 
-| Property | 0.3 evidence |
+| Property | 1.0 evidence |
 |---|---|
 | No network requests during generation or transformation | No network imports or code in `dochazard`; safety test monkeypatches sockets and subprocesses |
 | Generated documents are not opened | Code writes bytes only; no renderer or opener is called |
@@ -136,8 +136,8 @@ future module must not reintroduce them through a back door.
 | Module features are present | Per-module feature validators; all 40 modules tested |
 | Malformed features remain structural PDFs | Four classified modules validate structurally and by feature |
 | Invalid transformations are labelled | Malformed transforms produce `verified-invalid`; tested |
-| Callback logging excludes content | Not applicable in 0.3 (no callback subsystem) |
-| Network-disabled mode is genuinely disabled | No network code exists in 0.3; safety test blocks sockets |
+| Callback logging excludes content | Received events store minimal metadata only; no bodies or credentials |
+| Network-disabled mode is genuinely disabled | No network code exists in 1.0; safety test blocks sockets |
 
 ## 6. Generated artifacts
 
@@ -151,15 +151,15 @@ Treat generated artifacts as test data:
 - Treat malformed transformation output as intentionally invalid and process it
   only in isolation.
 
-Version 0.3 artifacts can contain active features: URIs, Launch actions,
+Version 1.0 artifacts can contain active features: URIs, Launch actions,
 JavaScript markers, form actions, attachments and XMP metadata. These require
 explicit target scoping and stronger handling than the foundation document.
 No artifact opens, contacts or executes anything by itself; a reader or
 processor decides what to do when the document is used.
 
-## 7. Callback subsystem requirements (planned for 0.4)
+## 7. Callback subsystem (implemented in 1.0)
 
-When implemented, the callback subsystem must:
+The implemented callback subsystem provides:
 
 - Default to a localhost-only receiver.
 - Require explicit configuration for an external callback service.

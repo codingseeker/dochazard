@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 
-from dochazard.campaign import CampaignConfig, CampaignResult
 from dochazard.callback import CallbackConfig
-from dochazard.campaign.result import CampaignTestResult
-from dochazard.reports import Report, build_json_report, build_markdown_report
+from dochazard.campaign import CampaignConfig
+from dochazard.campaign.result import CampaignResult, CampaignTestResult
+from dochazard.reports import build_json_report, build_markdown_report
 
 
 def _campaign_result() -> CampaignResult:
@@ -16,7 +16,9 @@ def _campaign_result() -> CampaignResult:
         artifact_path="/tmp/opencode/dh-final/pdf-action-001.pdf",
         validation_status="verified-valid",
     )
-    return CampaignResult(campaign_id="camp-1", status="completed", tests=(test,), generated_count=1)
+    return CampaignResult(
+        campaign_id="camp-1", status="completed", tests=(test,), generated_count=1
+    )
 
 
 def _campaign() -> CampaignConfig:
@@ -29,17 +31,21 @@ def _campaign() -> CampaignConfig:
 
 
 def test_json_report_contains_required_fields() -> None:
-    report = build_json_report(campaign_result=_campaign_result(), campaign=_campaign(), project_version="0.6.0")
+    report = build_json_report(
+        campaign_result=_campaign_result(), campaign=_campaign(), project_version="1.0.0"
+    )
     payload = json.loads(json.dumps(report))
-    assert payload["project_version"] == "0.6.0"
+    assert payload["project_version"] == "1.0.0"
     assert payload["campaign_id"] == "camp-1"
     assert payload["status"] == "completed"
     assert payload["tests"][0]["module_id"] == "PDF-ACTION-001"
 
 
 def test_markdown_report_contains_required_sections() -> None:
-    report = build_json_report(campaign_result=_campaign_result(), campaign=_campaign(), project_version="0.6.0")
-    markdown = build_markdown_report(report.to_dict())
+    report = build_json_report(
+        campaign_result=_campaign_result(), campaign=_campaign(), project_version="1.0.0"
+    )
+    markdown = build_markdown_report(report)
     for section in (
         "Executive summary",
         "Scope and configuration",

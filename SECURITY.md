@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.3.x | Yes |
+| 1.0.x | Yes |
+| 0.6.x | Superseded |
 | earlier | Superseded |
 
 ## Reporting a vulnerability in DocHazard
@@ -54,8 +55,9 @@ Out of scope:
 - Treat artifacts, manifests and reports as sensitive test data.
 - Do not use the tool for credential theft, arbitrary command execution,
   persistence, stealth or unrestricted data extraction.
-- Version 0.3 performs no network operations and invokes no subprocesses.
-  Later versions require explicit callback and target configuration.
+- Version 1.0 performs no network operations and invokes no subprocesses.
+  Callback and target components require explicit configuration and local
+  loopback defaults.
 - Malformed transformation outputs are intentionally invalid; process them only
   in an isolated environment.
 

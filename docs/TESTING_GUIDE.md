@@ -21,8 +21,8 @@ pytest -m integration
 pytest -m property
 ```
 
-At the 0.3.0 milestone the suite contains 347 tests, all passing. The count
-grows as modules and transformations are added.
+At the 1.0.0 milestone the suite contains 370 tests, all passing. The count
+grows as modules, transformations and safety coverage are extended.
 
 ## Quality gates
 
@@ -61,12 +61,18 @@ tests/
 │   ├── test_config.py                   TOML and environment handling
 │   ├── test_logging.py                  text/JSON logging
 │   ├── test_modules.py                  registry, metadata, safety, 40 modules
-│   └── test_transformations.py          registry, 19 transforms, levels
+│   ├── test_transformations.py         registry, 19 transforms, levels
+│   ├── test_callback.py                 callback client, receiver, store, correlation
+│   ├── test_campaign.py                 campaign config, runner, isolation
+│   ├── test_processors.py               processor adapter availability and checks
+│   ├── test_reports.py                  JSON and Markdown report builders
+│   └── test_differential.py            processor and structure comparison
 ├── integration/
 │   ├── test_cli.py                      foundation CLI commands
 │   ├── test_generation_pipeline.py      generation + validation + optional pdfinfo
-│   └── test_modules_transformations_cli.py
-│                                        modules, module generation, transform CLI
+│   ├── test_modules_transformations_cli.py
+│   │                                    modules, module generation, transform CLI
+│   └── test_campaign_callback_cli.py   callback, campaign, targets, report, differential CLI
 ├── property/
 │   ├── test_properties.py               serialization round-trips and determinism
 │   └── test_transformation_properties.py
@@ -154,8 +160,9 @@ The suite includes checks that support the security model:
 - External-facing modules default to the reserved `.invalid` domain.
 - Malformed transformations are classified as expected-invalid rather than
   reported as successful valid output.
-- Callback logging is not applicable in 0.3; it becomes a required test area in
-  phase 0.4.
+- Callback logging excludes content; network-disabled mode is verifiably
+  disabled by the safety tests.
+- Processor adapters use argument lists only and never a shell.
 
 ## Optional external tools
 

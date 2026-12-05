@@ -1,7 +1,9 @@
 # Examples
 
-All commands in sections 1-7 work in DocHazard 0.3.0. Section 8 lists later
-interfaces that are not implemented yet.
+All commands in sections 1-8 work in DocHazard 1.0. This guide shows the
+implemented CLI surface for environment checks, generation, module inspection,
+transformation, validation, configuration, callbacks, campaigns, reports and
+differential comparison.
 
 ## 1. Environment check
 
@@ -9,7 +11,7 @@ interfaces that are not implemented yet.
 $ dochazard doctor
 DocHazard environment check
 [OK] python (required): 3.14.8
-[OK] package (required): dochazard 0.3.0
+[OK] package (required): dochazard 1.0.0
 [OK] output_directory (required): artifacts can be created under .
 [OK] configuration (required): no configuration file found
 [OK] modules (required): 40 registered test modules
@@ -124,7 +126,7 @@ dochazard modules info PDF-JS-001 --json
   "required_configuration": [],
   "references": ["ISO 32000-2:2020 12.6.4.7"],
   "tags": ["action", "uri"],
-  "version": "0.3.0",
+  "version": "1.0.0",
   "expected_structurally_valid": true,
   "notes": []
 }
@@ -367,48 +369,103 @@ JSON logs remain on stderr:
 dochazard --verbose --log-format json doctor
 ```
 
-## 8. Planned interfaces (not implemented in 0.3)
+## 8. Callbacks, campaigns, reports and differential comparison
 
-The following commands are **not available** yet. They document the intended
-direction for later phases.
-
-### Callback receiver (0.4)
+### 8.1 Local callback receiver
 
 ```bash
 dochazard callback start --host 127.0.0.1 --port 8080
+dochazard callback send \
+  --campaign-id camp-1 \
+  --module-id PDF-ACTION-001 \
+  --artifact-sha256 <artifact-sha256> \
+  --url http://127.0.0.1:8080/callback
 dochazard callback events
+dochazard callback stop
 ```
 
-### Campaigns (0.5)
+The receiver binds to loopback by default. The client sends events only when
+network access is enabled.
 
-```yaml
-campaign:
-  name: local-pdf-parser-assessment
-  seed: 4812
-  modules:
-    - PDF-ACTION-001
-    - PDF-FORM-001
-  transforms:
-    level: 2
-  execution:
-    timeout: 10
-    max_documents: 50
-    network: false
-  output:
-    directory: ./results
-```
+### 8.2 Campaigns
+
+Create a campaign configuration:
 
 ```bash
-dochazard campaign run campaign.yaml
-dochazard campaign report
+dochazard campaign create \
+  --name local-parser-assessment \
+  --campaign-id camp-2026-12-05 \
+  --modules PDF-ACTION-001,PDF-JS-001 \
+  --output ./campaigns/local.json
 ```
 
-### Reports (0.6)
+Run it:
 
 ```bash
-dochazard report --format json
-dochazard report --format markdown
+dochazard campaign run --config ./campaigns/local.json --json
+dochazard campaign status
+dochazard campaign report --config ./campaigns/local.json --format markdown
 ```
 
-Do not rely on planned commands in automated workflows until the corresponding
-phase is complete and documented as available.
+Example campaign configuration:
+
+```json
+{
+  "name": "local-parser-assessment",
+  "campaign_id": "camp-2026-12-05",
+  "modules": ["PDF-ACTION-001", "PDF-JS-001"],
+  "transforms_level": 2,
+  "seed": 4812,
+  "output_dir": "./results",
+  "processors": [],
+  "network_enabled": false,
+  "callback": {
+    "base_url": "http://127.0.0.1:8080/callback"
+  },
+  "report_format": "json"
+}
+```
+
+### 8.3 Reports
+
+Build a report directly from a campaign result:
+
+```bash
+dochazard report --config ./campaigns/local.json --format json
+dochazard report --config ./campaigns/local.json --format markdown
+```
+
+### 8.4 Processor targets and differential comparison
+
+List and check processor adapters:
+
+```bash
+dochazard targets list
+dochazard targets check
+```
+
+Compare processor results for an artifact:
+
+```bash
+dochazard differential --artifact ./artifacts/pdf-action-001.pdf --processors pdfinfo --json
+```
+
+Compare two documents through the loader:
+
+```bash
+dochazard differential --artifact ./artifacts/pdf-action-001.pdf --processors qpdf,pdftotext --operation check --json
+```
+
+### 8.5 Full workflow
+
+```bash
+dochazard doctor
+dochazard generate --module PDF-ACTION-001 --output ./artifacts
+dochazard transform ./artifacts/pdf-action-001.pdf --level 2 --output ./artifacts/transformed.pdf
+dochazard validate ./artifacts/transformed.pdf
+dochazard campaign create --name local --campaign-id camp-1 --modules PDF-ACTION-001 --output ./campaigns/local.json
+dochazard campaign run --config ./campaigns/local.json --json
+```
+
+Do not rely on unlisted commands in automated workflows. Every command above is
+implemented and covered by the automated test suite.

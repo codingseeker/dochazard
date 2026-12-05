@@ -7,12 +7,11 @@ evaluating PDF security test cases. It is intended for authorized penetration
 tests, lab research, parser-differential studies, and controlled assessments of
 PDF readers and document-processing pipelines.
 
-> **Status: 0.3.0 — Core Test Library and Transformation Engine.** This release
-> includes the v0.1 PDF foundation, 40 registered security test modules across
-> six categories, module inspection and selection, and a transformation engine
-> with deterministic pipelines and post-transformation validation. Callback
-> infrastructure, campaigns, processor adapters and reports are not implemented
-> yet.
+> **Status: 1.0.0 — Stable release.** This release includes the PDF foundation,
+> the 40-module security test library, the transformation engine, controlled
+> callback infrastructure, campaign execution, processor adapters, JSON and
+> Markdown reporting, and parser-differential comparison. The CLI and module API
+> are stable for the implemented feature set.
 
 ## Authorized use only
 
@@ -24,7 +23,7 @@ transformation perform no network operations and run no subprocesses.
 
 See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
-## What works in 0.3
+## What works in 1.0
 
 - Installable `dochazard` Python package and CLI.
 - Deterministic PDF object model: nulls, booleans, numbers, strings, names,
@@ -35,7 +34,7 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.
 - Structural validation of PDF bytes and files, including xref offsets,
   object headers, references, trailer fields, page-tree basics and stream
   framing.
-- A declarative module registry with automatic category loading, filtering,
+- Declarative module registry with automatic category loading, filtering,
   selection, exclusion, metadata inspection and feature validation.
 - 40 test modules: actions, annotations, JavaScript, forms/XFA, embedded
   content, and metadata/XML.
@@ -45,6 +44,14 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.
   malformed variants.
 - Transformation levels 0-4, deterministic seeds, explicit validity
   expectations, and validation of the transformed output.
+- Controlled callback infrastructure with local receiver, callback client,
+  correlation IDs, event storage and network-disabled mode.
+- Campaign engine with deterministic module execution, transforms, callback
+  observations, processor results and failure isolation.
+- Configurable PDF processor adapters for `qpdf`, `pdfinfo`, `pdftotext` and
+  `mutool`.
+- JSON and Markdown reporting from actual campaign results.
+- Parser-differential comparison of processor results and document structures.
 - TOML configuration plus environment overrides.
 - Text and JSON structured logging.
 - Atomic output writes that refuse to overwrite files unless `--force` is used.
@@ -112,6 +119,40 @@ List available transformations:
 dochazard transform --list
 ```
 
+Start a local callback receiver:
+
+```bash
+dochazard callback start --host 127.0.0.1 --port 8080
+dochazard callback events
+```
+
+Run a campaign:
+
+```bash
+dochazard campaign create \
+  --name local-parser-assessment \
+  --campaign-id camp-2026-12-05 \
+  --modules PDF-ACTION-001,PDF-JS-001 \
+  --output ./campaigns/local.json
+
+dochazard campaign run --config ./campaigns/local.json
+dochazard campaign report --config ./campaigns/local.json --format markdown
+```
+
+Build a report directly from a campaign:
+
+```bash
+dochazard report --config ./campaigns/local.json --format json
+```
+
+Check processor availability and compare processor results:
+
+```bash
+dochazard targets list
+dochazard targets check
+dochazard differential --artifact ./artifacts/pdf-action-001.pdf --processors pdfinfo --json
+```
+
 Machine-readable output:
 
 ```bash
@@ -122,19 +163,31 @@ dochazard transform input.pdf --level 3 --json
 
 ## CLI overview
 
-```
+```bash
 dochazard [--config PATH] [--verbose | --quiet] [--log-format text|json] COMMAND
 
 Commands:
-  doctor              Check the local environment and optional external tools.
-  modules list        List modules, optionally filtered by category.
-  modules info        Show module metadata.
-  modules categories  Show categories and counts.
-  generate            Generate the foundation PDF or selected modules.
-  transform           Apply a transformation pipeline to a PDF.
-  validate            Validate PDF structure without opening the document.
-  config show         Show the resolved configuration.
-  config path         Show the configuration file in use.
+  doctor                     Check the local environment, modules and optional external tools.
+  modules list               List modules, optionally filtered by category.
+  modules info               Show module metadata.
+  modules categories         Show categories and counts.
+  generate                   Generate the foundation PDF or selected modules.
+  transform                  Apply a transformation pipeline to a PDF.
+  validate                   Validate PDF structure without opening the document.
+  callback start             Start a local callback receiver.
+  callback stop              Stop the local callback receiver.
+  callback events            List received callback events.
+  callback send              Send a controlled callback event.
+  campaign create            Create a campaign configuration.
+  campaign run               Run a campaign.
+  campaign status            Show the last campaign result.
+  campaign report            Build a campaign report.
+  targets list               List configured processor adapters.
+  targets check              Check processor availability.
+  report                     Build a JSON or Markdown campaign report.
+  differential               Compare processor results and document structures.
+  config show                Show the resolved configuration.
+  config path                Show the configuration file in use.
 ```
 
 Global options must appear before the command:
@@ -191,6 +244,46 @@ Validity statuses are explicit:
 
 A transformed document is never described as valid without validation.
 
+## Callback and campaign workflow
+
+DocHazard uses a local callback receiver for controlled external-interaction
+testing. The receiver binds to loopback by default and accepts correlation
+queries. The callback client sends events only when network access is enabled.
+
+```bash
+dochazard callback start --host 127.0.0.1 --port 8080
+dochazard callback send \
+  --campaign-id camp-1 \
+  --module-id PDF-ACTION-001 \
+  --artifact-sha256 <artifact-sha256> \
+  --url http://127.0.0.1:8080/callback
+dochazard callback events
+```
+
+Campaigns are deterministic and may include module transforms, callback
+observations, processor results and failure isolation.
+
+```yaml
+campaign:
+  name: local-parser-assessment
+  campaign_id: camp-2026-12-05
+  modules:
+    - PDF-ACTION-001
+    - PDF-JS-001
+  transforms:
+    level: 2
+  seed: 4812
+  execution:
+    timeout: 30
+    max_documents: 10
+    network: false
+  output:
+    directory: ./results
+```
+
+Reports use evidence-based terminology and distinguish generated, validated,
+executed, observed, suspected and confirmed outcomes.
+
 ## Configuration
 
 DocHazard looks for `./dochazard.toml`, then
@@ -220,10 +313,10 @@ DOCHAZARD_NETWORK
 DOCHAZARD_VALIDATE_AFTER_GENERATE
 ```
 
-`network_enabled` is recorded for future phases, but version 0.3 contains no
-network code; generation and transformation are local-only regardless of the
-setting. `validate_after_generate = true` is the default; setting it to `false`
-skips the pre-write structural check and is not recommended.
+`network_enabled` is recorded in configuration; the controlled callback client
+respects it and generation and transformation remain local-only by default
+regardless of the setting. `validate_after_generate = true` is the default; setting
+it to `false` skips the pre-write structural check and is not recommended.
 
 ## PDF engine
 
@@ -246,7 +339,7 @@ input bytes
     -> load_pdf (classic xref)
     -> document transformations and serialization options
     -> one deterministic serialization pass
-    -> byte-level transformations
+    -> byte-level transforms
     -> structural validation
     -> validity classification
     -> atomic write
@@ -278,23 +371,16 @@ Warnings are distinguished from errors. A valid file is not a safe file.
 - Classic xref tables only; cross-reference streams, object streams and
   incremental updates are rejected by the loader.
 - No encryption, signatures or repair of arbitrary malformed input.
-- No callback receiver, campaign engine, processor adapters or reports yet.
-- No per-artifact manifest file; generation JSON records module metadata and
-  validation evidence.
 - Malformed byte transformations intentionally produce invalid PDFs; some
   readers may still repair them.
 - The tool does not claim that a generated or accepted document is
   exploitable.
+- Generated artifacts do not yet have a separate per-artifact manifest file;
+  generation JSON records module metadata and validation evidence.
 
 ## Roadmap
 
-- **0.4:** controlled callback infrastructure, SSRF-oriented test cases and
-  XML parser tests.
-- **0.5:** campaign engine, processor adapters and bounded subprocess
-  execution.
-- **0.6:** JSON/Markdown reporting and parser-differential evidence.
-- **1.0:** complete documentation, stable CLI and module API, security review
-  and example campaigns.
+- Future hardening for large campaigns, bounded memory use, and release metadata.
 
 ## Project layout
 
@@ -336,6 +422,25 @@ dochazard/
     structure.py        ordering and renumbering
     compression.py      Flate compression
     malformed.py        controlled malformed transforms
+  callback/
+    base.py             callback event model and configuration
+    client.py           controlled callback client
+    receiver.py         local callback receiver
+    store.py            callback event storage
+    correlation.py     correlation identifiers
+  campaign/
+    base.py             campaign configuration
+    engine.py           campaign execution
+    result.py           campaign test and result models
+    config.py           campaign configuration loader
+  processors/
+    base.py             processor contracts
+    adapters.py         qpdf/pdfinfo/pdftotext/mutool adapters
+    manager.py          processor manager
+  reports/
+    __init__.py         JSON and Markdown report builders
+  differential/
+    __init__.py         processor and structural comparison
   utils/                filesystem, hashing, identifiers, logging
 docs/                   architecture, security model, audit, plan, guides
 tests/                  unit, integration, property, regression

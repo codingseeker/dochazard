@@ -179,8 +179,8 @@ The reference embeds the supplied callback URL into documents. It does not:
 - Log minimal metadata in a structured format.
 - Restrict callback destinations to authorized endpoints.
 
-DocHazard's planned callback subsystem adds those controls and remains
-independent of document generation.
+DocHazard's callback subsystem adds those controls and is implemented in the
+local receiver, client, event store and correlation identifiers.
 
 ## 8. Validation
 
