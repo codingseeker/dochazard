@@ -205,7 +205,24 @@ def inspect_zip(data: bytes, limits: InspectionLimits) -> ZipInspection:
                                 f"archive member CRC does not match: {name!r}",
                             )
                         )
-                except (BadZipFile, OSError, RuntimeError, ValueError, zlib.error) as exc:
+                except BadZipFile as exc:
+                    if "CRC" in str(exc):
+                        flags.append("crc-mismatch")
+                        findings.append(
+                            error(
+                                "zip-crc-mismatch",
+                                f"archive member CRC does not match: {name!r}",
+                            )
+                        )
+                    else:
+                        flags.append("unreadable")
+                        findings.append(
+                            warning(
+                                "zip-unreadable",
+                                f"cannot read archive member {name!r}: {exc}",
+                            )
+                        )
+                except (OSError, RuntimeError, ValueError, zlib.error) as exc:
                     flags.append("unreadable")
                     findings.append(
                         warning(

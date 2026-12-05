@@ -4,8 +4,8 @@ import gzip
 import io
 import struct
 import tarfile
-import zlib
 import zipfile
+import zlib
 from collections.abc import Mapping, Sequence
 
 
@@ -149,7 +149,7 @@ def make_tiff(
     bad_magic: bool = False,
 ) -> bytes:
     endian = ">" if big_endian else "<"
-    header = (b"MM\x00*" if big_endian else b"II*\x00")
+    header = b"MM\x00*" if big_endian else b"II*\x00"
     magic = 43 if bad_magic else 42
     header = header[:2] + struct.pack(f"{endian}H", magic)
     entries: list[tuple[int, int, int, bytes]] = [
@@ -187,7 +187,9 @@ def make_bmp(
     pixels = b"\x00" * row * abs(height)
     offset = 54
     size = offset + len(pixels)
-    header = b"BM" + struct.pack("<IHHI", size if declared_size is None else declared_size, 0, 0, offset)
+    header = b"BM" + struct.pack(
+        "<IHHI", size if declared_size is None else declared_size, 0, 0, offset
+    )
     dib = struct.pack(
         "<IiiHHIIiiII",
         40,
@@ -210,7 +212,11 @@ def make_tar(members: Sequence[tuple[str, bytes]], *, trailing_zero: bool = True
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
         for name, payload in members:
             info = tarfile.TarInfo(name)
-            info.size = len(payload)
+            if name.endswith("/"):
+                info.type = tarfile.DIRTYPE
+                info.size = 0
+            else:
+                info.size = len(payload)
             info.mode = 0o644
             archive.addfile(info, io.BytesIO(payload))
     payload = buffer.getvalue()
@@ -233,7 +239,9 @@ def make_docx(
 ) -> bytes:
     paragraph = "<w:p><w:r><w:t>Hello</w:t></w:r></w:p>"
     if active_field:
-        paragraph += '<w:p><w:r><w:instrText>DDEAUTO c:\\\\windows\\\\system32</w:instrText></w:r></w:p>'
+        paragraph += (
+            "<w:p><w:r><w:instrText>DDEAUTO c:\\\\windows\\\\system32</w:instrText></w:r></w:p>"
+        )
     if alt_chunk:
         paragraph += '<w:altChunk r:id="rIdAlt"/>'
     document = (
@@ -313,7 +321,7 @@ def make_pptx(*, macro: bool = False, embedded: bool = False, external: bool = F
         "<?xml version='1.0' encoding='UTF-8'?>"
         "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
         f"<Relationship Id='rId2' Type='media' Target='{rel_target}' "
-        f"{'TargetMode=\"External\"' if external else ''}/>"
+        f"{'TargetMode="External"' if external else ''}/>"
         "</Relationships>"
     )
     content_types = (
@@ -358,9 +366,7 @@ def make_xlsx(
         "</workbook>"
     )
     cells = "<row r='1'><c r='A1'><v>1</v></c></row>"
-    formula_xml = "".join(
-        f"<row><c><f>{formula}</f></c></row>" for formula in formulas
-    )
+    formula_xml = "".join(f"<row><c><f>{formula}</f></c></row>" for formula in formulas)
     sheet = (
         "<?xml version='1.0' encoding='UTF-8'?>"
         "<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'>"
@@ -473,7 +479,11 @@ def make_epub(
         "<rootfiles><rootfile full-path='OEBPS/content.opf' "
         "media-type='application/oebps-package+xml'/></rootfiles></container>"
     )
-    remote_item = "<item id='remote' href='https://example.invalid/x.xhtml' media-type='application/xhtml+xml'/>" if remote else ""
+    remote_item = (
+        "<item id='remote' href='https://example.invalid/x.xhtml' media-type='application/xhtml+xml'/>"
+        if remote
+        else ""
+    )
     property_item = (
         "<item id='scripted' href='scripted.js' media-type='application/javascript' "
         "properties='scripted'/>"

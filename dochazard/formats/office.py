@@ -489,7 +489,11 @@ class XlsxAdapter(BaseFormatAdapter):
                 )
                 if len(formulas) >= 500:
                     break
-        external_links = [name for name in names if name.lower().startswith("xl/externallinks/")]
+        external_links = [
+            name
+            for name in names
+            if name.lower().startswith("xl/externallinks/") and name.lower().endswith(".xml")
+        ]
         connections = [name for name in names if name.lower() == "xl/connections.xml"]
         query_tables = [name for name in names if name.lower().startswith("xl/querytables/")]
         macros = _has_macro(names, overrides)

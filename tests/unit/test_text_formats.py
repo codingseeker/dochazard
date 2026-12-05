@@ -36,9 +36,7 @@ def test_text_encoding_detection() -> None:
 def test_text_truncation_at_limit() -> None:
     from dochazard.formats.models import InspectionLimits
 
-    report = inspect_bytes(
-        b"x" * 100, format_id="txt", limits=InspectionLimits(max_text_bytes=10)
-    )
+    report = inspect_bytes(b"x" * 100, format_id="txt", limits=InspectionLimits(max_text_bytes=10))
     assert "txt-truncated" in {finding.code for finding in report.findings}
     assert report.metadata["characters"] == 10
 
@@ -65,12 +63,17 @@ def test_markdown_detection_and_links() -> None:
     report = inspect_bytes(payload)
     assert report.format_id == "markdown"
     assert report.metadata["headings"] == 1
-    assert report.metadata["links"] == 3
+    assert report.metadata["links"] == 4
     assert report.metadata["images"] == 1
     assert report.metadata["external_urls"] == 1
     assert report.metadata["javascript_urls"] == 1
     links = report.structure["links"]
-    assert {link["kind"] for link in links} >= {"external", "javascript", "relative"}
+    assert {link["kind"] for link in links} >= {
+        "external",
+        "javascript",
+        "relative",
+        "mailto",
+    }
     assert {"markdown-active-url", "markdown-external-url"} <= {
         finding.code for finding in report.findings
     }
@@ -85,7 +88,7 @@ def test_markdown_code_fences_are_ignored_for_links() -> None:
 
 def test_markdown_raw_html_is_reported() -> None:
     payload = b"# Title\n\n<div onclick='x()'>raw</div>\n<script>alert(1)</script>\n"
-    findings = {finding.code for finding in inspect_bytes(payload).findings}
+    findings = codes(payload, format_id="markdown")
     assert "markdown-raw-html" in findings
     assert "markdown-script" in findings
 
@@ -223,7 +226,7 @@ def test_svg_with_wrong_root_is_flagged() -> None:
 def test_rtf_metadata_and_active_fields() -> None:
     payload = (
         b"{\\rtf1\\ansi{\\object\\objemb{\\*\\objclass Word.Document}}"
-        b"{\\field{\\*\\fldinst HYPERLINK \"https://example.invalid\"}}}"
+        b'{\\field{\\*\\fldinst HYPERLINK "https://example.invalid"}}}'
     )
     report = inspect_bytes(payload)
     assert report.format_id == "rtf"

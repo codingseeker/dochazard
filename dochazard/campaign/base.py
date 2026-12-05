@@ -18,6 +18,8 @@ class CampaignConfig:
     campaign_id: str
     description: str = ""
     modules: tuple[str, ...] = ()
+    formats: tuple[str, ...] = ()
+    format_tests: tuple[str, ...] = ()
     transforms_level: int = 0
     seed: int = 0
     output_dir: str = "results"
@@ -37,6 +39,10 @@ class CampaignConfig:
             raise CampaignError("campaign id must be a non-empty string")
         if not isinstance(self.modules, tuple):
             raise CampaignError("campaign modules must be a tuple")
+        if not isinstance(self.formats, tuple):
+            raise CampaignError("campaign formats must be a tuple")
+        if not isinstance(self.format_tests, tuple):
+            raise CampaignError("campaign format_tests must be a tuple")
         if not 0 <= self.transforms_level <= 4:
             raise CampaignError("campaign transforms_level must be between 0 and 4")
         if isinstance(self.seed, bool) or not isinstance(self.seed, int) or self.seed < 0:
@@ -59,8 +65,8 @@ class CampaignConfig:
             raise CampaignError("campaign max_documents must be a positive integer")
         if not isinstance(self.network_enabled, bool):
             raise CampaignError("campaign network_enabled must be a boolean")
-        if self.report_format not in {"json", "markdown"}:
-            raise CampaignError("campaign report_format must be json or markdown")
+        if self.report_format not in {"json", "markdown", "html", "csv", "sarif"}:
+            raise CampaignError("campaign report_format must be json, markdown, html, csv or sarif")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +74,8 @@ class CampaignConfig:
             "campaign_id": self.campaign_id,
             "description": self.description,
             "modules": list(self.modules),
+            "formats": list(self.formats),
+            "format_tests": list(self.format_tests),
             "transforms_level": self.transforms_level,
             "seed": self.seed,
             "output_dir": self.output_dir,

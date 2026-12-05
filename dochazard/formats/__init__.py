@@ -5,6 +5,7 @@ from dochazard.formats.base import (
     FormatAdapter,
     FormatInspectionError,
 )
+from dochazard.formats.budget import InspectionBudget, InspectionTimeout
 from dochazard.formats.detection import (
     EXTENSION_FORMATS,
     MIME_FORMATS,
@@ -13,6 +14,11 @@ from dochazard.formats.detection import (
     magic_format,
     mime_for_extension,
     signals_for_path,
+)
+from dochazard.formats.inventory import (
+    EmbeddedInventory,
+    EmbeddedItem,
+    build_inventory,
 )
 from dochazard.formats.models import (
     ContainerEntry,
@@ -26,15 +32,30 @@ from dochazard.formats.models import (
     SignalComparison,
     normalise_extension,
 )
+from dochazard.formats.polyglot import (
+    PolyglotIndicator,
+    PolyglotReport,
+    PolyglotSignature,
+    polyglot_findings,
+    scan_polyglots,
+)
 from dochazard.formats.registry import (
     FormatRegistry,
     FormatRegistryError,
     UnknownFormatError,
     detect_format,
+    format_infos,
     get_registry,
     inspect_bytes,
     inspect_file,
     register_adapter,
+)
+from dochazard.formats.validation import (
+    FormatValidationResult,
+    SecurityAssessment,
+    StructuralValidation,
+    validate_bytes,
+    validate_file,
 )
 
 __all__ = [
@@ -43,6 +64,8 @@ __all__ = [
     "BaseFormatAdapter",
     "ContainerEntry",
     "DetectionResult",
+    "EmbeddedInventory",
+    "EmbeddedItem",
     "Finding",
     "FormatAdapter",
     "FormatCapability",
@@ -50,20 +73,34 @@ __all__ = [
     "FormatInspectionError",
     "FormatRegistry",
     "FormatRegistryError",
+    "FormatValidationResult",
+    "InspectionBudget",
     "InspectionLimits",
     "InspectionReport",
+    "InspectionTimeout",
+    "PolyglotIndicator",
+    "PolyglotReport",
+    "PolyglotSignature",
+    "SecurityAssessment",
     "Severity",
     "SignalComparison",
+    "StructuralValidation",
     "UnknownFormatError",
+    "build_inventory",
     "classify_target",
     "compare_signals",
     "detect_format",
+    "format_infos",
     "get_registry",
     "inspect_bytes",
     "inspect_file",
     "magic_format",
     "mime_for_extension",
     "normalise_extension",
+    "polyglot_findings",
     "register_adapter",
+    "scan_polyglots",
     "signals_for_path",
+    "validate_bytes",
+    "validate_file",
 ]

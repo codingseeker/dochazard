@@ -9,8 +9,6 @@ from dochazard.formats.models import (
     Finding,
     Severity,
     SignalComparison,
-    compare_extension,
-    compare_mime,
     normalise_extension,
 )
 
@@ -318,15 +316,20 @@ def compare_signals(
 
     known_extension = bool(extension_formats)
     known_mime = bool(mime_formats)
+    detected_id = detected.format_id if detected else None
     return SignalComparison(
-        detected_format=detected.format_id if detected else None,
+        detected_format=detected_id,
         extension=normalised,
         extension_formats=extension_formats,
         declared_mime=mime,
         mime_formats=mime_formats,
         extension_matches=(
-            compare_extension(normalised, set(extension_formats)) if known_extension else None
+            detected_id in extension_formats
+            if detected_id is not None and known_extension
+            else None
         ),
-        mime_matches=compare_mime(mime, set(mime_formats)) if known_mime else None,
+        mime_matches=(
+            detected_id in mime_formats if detected_id is not None and known_mime else None
+        ),
         findings=tuple(findings),
     )

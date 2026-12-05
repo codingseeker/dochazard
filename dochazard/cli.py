@@ -28,6 +28,13 @@ from dochazard.config import Config, ConfigError, load_config
 from dochazard.core.loader import PdfLoadError
 from dochazard.core.validation import ValidationResult, validate_pdf_bytes, validate_pdf_file
 from dochazard.differential import compare_processor_results
+from dochazard.formats import (
+    UnknownFormatError,
+    detect_format,
+    format_infos,
+    signals_for_path,
+    validate_file,
+)
 from dochazard.generators.base import DocumentSpec, generate_minimal_pdf
 from dochazard.modules.manifest import Module, ModuleContext
 from dochazard.modules.registry import (
@@ -40,7 +47,13 @@ from dochazard.modules.validation import (
     validate_module_artifact,
 )
 from dochazard.processors import create_processor_manager
-from dochazard.reports import build_json_report, build_markdown_report
+from dochazard.reports import (
+    build_csv_report,
+    build_html_report,
+    build_json_report,
+    build_markdown_report,
+    build_sarif_report,
+)
 from dochazard.transforms.pipeline import apply_pipeline
 from dochazard.transforms.registry import (
     TransformationRegistry,
@@ -80,11 +93,15 @@ modules_app = typer.Typer(help="List and inspect PDF security test modules.")
 callback_app = typer.Typer(help="Run local callback receivers and send controlled callback events.")
 campaign_app = typer.Typer(help="Create, run and report on DocHazard campaigns.")
 targets_app = typer.Typer(help="List and check configured PDF target processors.")
+processors_app = typer.Typer(help="List configured processors and capabilities.")
+formats_app = typer.Typer(help="List supported formats and inspect files.")
 app.add_typer(config_app, name="config")
 app.add_typer(modules_app, name="modules")
 app.add_typer(callback_app, name="callback")
 app.add_typer(campaign_app, name="campaign")
 app.add_typer(targets_app, name="targets")
+app.add_typer(processors_app, name="processors")
+app.add_typer(formats_app, name="formats")
 
 
 @dataclass(slots=True)
@@ -1096,27 +1113,28 @@ def callback_send(
 
 @campaign_app.command("create")
 def campaign_create(
-    name: str = typer.Option(..., help="Campaign name."),
-    campaign_id: str = typer.Option(..., help="Campaign identifier."),
-    modules: str = typer.Option("PDF-ACTION-001", help="Comma-separated module IDs."),
-    output: Path = typer.Option(..., "--output", "-o", help="Campaign configuration file."),
-    json_output: bool = typer.Option(
-        False, "--json", metavar="", help="Emit machine-readable JSON."
-    ),
+    ctx: typer.Context,
+    name: str = typer.Option(..., "--name", help="Campaign name."),
+    campaign_id: str = typer.Option(..., "--campaign-id", help="Stable campaign identifier."),
+    modules: str = typer.Option("", "--modules", help="Comma-separated module IDs."),
+    formats: str = typer.Option("", "--formats", help="Comma-separated format IDs."),
+    format_tests: str = typer.Option("", "--format-tests", help="Comma-separated format test IDs."),
+    processors: str = typer.Option("", "--processors", help="Comma-separated processor names."),
+    output: Path = typer.Option(Path("campaign.json"), "--output", help="Output config path."),
 ) -> None:
+    state = _state(ctx)
+    del state
     config = CampaignConfig(
         name=name,
         campaign_id=campaign_id,
-        modules=tuple(item for item in modules.split(",") if item),
-        callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"),
+        modules=tuple(item.strip() for item in modules.split(",") if item.strip()),
+        formats=tuple(item.strip() for item in formats.split(",") if item.strip()),
+        format_tests=tuple(item.strip() for item in format_tests.split(",") if item.strip()),
+        processors=tuple(item.strip() for item in processors.split(",") if item.strip()),
     )
-    payload = config.to_dict()
-    output.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-    if json_output:
-        _json(payload)
-    else:
-        typer.echo(f"campaign: {campaign_id}")
-        typer.echo(f"modules: {len(config.modules)}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(config.to_dict(), indent=2) + "\n", encoding="utf-8")
+    typer.echo(str(output))
 
 
 @campaign_app.command("run")
@@ -1162,10 +1180,18 @@ def campaign_report(
     config: Path = typer.Option(
         ..., "--config", "-c", exists=True, readable=True, help="Campaign configuration file."
     ),
-    format: str = typer.Option("markdown", "--format", help="Report format: json or markdown."),
+    format: str = typer.Option(
+        "markdown", "--format", help="Report format: json, markdown, html, csv, sarif."
+    ),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Write report to a file or directory."
+    ),
 ) -> None:
     state = _state(ctx)
     del state
+    selected = format.strip().lower()
+    if selected not in {"json", "markdown", "html", "csv", "sarif"}:
+        _fail("report format must be json, markdown, html, csv or sarif", code=2)
     campaign = load_campaign(config)
     result = run_campaign(
         campaign,
@@ -1174,17 +1200,150 @@ def campaign_report(
         callback_client=_callback_client,
         processor_manager=create_processor_manager(),
     )
-    global _last_campaign_result
-    _last_campaign_result = result
-    report = build_json_report(
+    report_payload = build_json_report(
         campaign_result=result,
         campaign=campaign,
         project_version=__version__,
     )
-    if format == "json":
-        _json(report)
+    if output is not None:
+        if output.exists() and output.is_dir():
+            names = {
+                "json": "report.json",
+                "markdown": "report.md",
+                "html": "report.html",
+                "csv": "report.csv",
+                "sarif": "report.sarif",
+            }
+            target = output / names[selected]
+        else:
+            target = output
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if selected == "json":
+            rendered = json.dumps(report_payload, indent=2, sort_keys=True) + "\n"
+        elif selected == "markdown":
+            rendered = build_markdown_report(report_payload)
+        elif selected == "html":
+            rendered = build_html_report(report_payload)
+        elif selected == "csv":
+            rendered = build_csv_report(report_payload)
+        else:
+            rendered = (
+                json.dumps(build_sarif_report(report_payload), indent=2, sort_keys=True) + "\n"
+            )
+        target.write_text(rendered, encoding="utf-8")
+        typer.echo(str(target))
+        return
+    if selected == "json":
+        _json(report_payload)
+    elif selected == "markdown":
+        typer.echo(build_markdown_report(report_payload))
+    elif selected == "html":
+        typer.echo(build_html_report(report_payload))
+    elif selected == "csv":
+        typer.echo(build_csv_report(report_payload))
     else:
-        typer.echo(build_markdown_report(report))
+        _json(build_sarif_report(report_payload))
+
+
+@formats_app.command("list")
+def formats_list(
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    infos = [info.to_dict() for info in format_infos()]
+    if json_output:
+        _json({"count": len(infos), "formats": infos})
+        return
+    for info in infos:
+        extensions = ",".join(info["extensions"])
+        typer.echo(f"{info['format_id']}: {info['name']} [{extensions}]")
+
+
+@app.command(help="Detect a file format from content signatures.")
+def detect(
+    path: Path = typer.Argument(..., exists=True, readable=True, help="File to inspect."),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    payload = path.read_bytes()
+    detection = detect_format(payload)
+    extension, mime = signals_for_path(path)
+    if detection is None:
+        if json_output:
+            _json({"path": str(path), "detected": None, "extension": extension, "mime": mime})
+        else:
+            typer.echo(f"{path}: unknown")
+        raise typer.Exit(2)
+    result = {
+        "path": str(path),
+        "detected": detection.to_dict(),
+        "extension": extension,
+        "mime": mime,
+    }
+    if json_output:
+        _json(result)
+        return
+    typer.echo(
+        f"{path}: {detection.format_id} ({detection.confidence}% confidence, {detection.evidence})"
+    )
+
+
+@app.command(help="Inspect a file and report structure, findings, and security signals.")
+def inspect(
+    path: Path = typer.Argument(..., exists=True, readable=True, help="File to inspect."),
+    format_id: str | None = typer.Option(
+        None, "--format", "-f", help="Format id to force during inspection."
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    try:
+        result = validate_file(path, format_id=format_id)
+    except UnknownFormatError as exc:
+        _fail(str(exc), code=2)
+    except Exception as exc:
+        _fail(f"inspection failed for {path}: {exc}", code=1)
+    payload = result.to_dict()
+    payload["path"] = str(path)
+    if json_output:
+        _json(payload)
+        return
+    typer.echo(f"path: {path}")
+    typer.echo(f"format: {result.format_id}")
+    typer.echo(f"valid: {result.structural.valid}")
+    typer.echo(f"risk: {result.security.risk_level}")
+    typer.echo(f"findings: {len(result.report.findings)}")
+    for finding in result.report.findings[:20]:
+        typer.echo(f"- {finding.severity}: {finding.code}: {finding.message}")
+
+
+@processors_app.command("list")
+def processors_list(
+    format_id: str | None = typer.Option(
+        None, "--format", "-f", help="Filter processors by supported format."
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    manager = create_processor_manager()
+    specs = manager.specs_for_format(format_id) if format_id else manager.list()
+    if format_id and not specs:
+        _fail(f"no processors registered for format: {format_id}", code=2)
+    payload = {
+        "processors": [spec.to_dict() for spec in specs],
+        "format_coverage": manager.format_coverage(),
+    }
+    if json_output:
+        _json(payload)
+        return
+    for spec in specs:
+        status = "available" if manager.check(spec.name) else "missing"
+        formats = ",".join(spec.supported_formats)
+        typer.echo(f"{spec.name}: {status} [{formats}]")
 
 
 @targets_app.command("list")
@@ -1245,16 +1404,24 @@ def targets_check(
         typer.echo(f"{result['name']}: {'available' if result['available'] else 'missing'}")
 
 
-@app.command(help="Build a JSON or Markdown campaign report.")
+@app.command(help="Build a JSON, Markdown, HTML, CSV, or SARIF campaign report.")
 def report(
     ctx: typer.Context,
     config: Path = typer.Option(
         ..., "--config", "-c", exists=True, readable=True, help="Campaign configuration file."
     ),
-    format: str = typer.Option("markdown", "--format", help="Report format: json or markdown."),
+    format: str = typer.Option(
+        "markdown", "--format", help="Report format: json, markdown, html, csv, sarif."
+    ),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Write report to a file or directory."
+    ),
 ) -> None:
     state = _state(ctx)
     del state
+    selected = format.strip().lower()
+    if selected not in {"json", "markdown", "html", "csv", "sarif"}:
+        _fail("report format must be json, markdown, html, csv or sarif", code=2)
     campaign = load_campaign(config)
     result = run_campaign(
         campaign,
@@ -1263,17 +1430,43 @@ def report(
         callback_client=_callback_client,
         processor_manager=create_processor_manager(),
     )
-    global _last_campaign_result
-    _last_campaign_result = result
     report_payload = build_json_report(
         campaign_result=result,
         campaign=campaign,
         project_version=__version__,
     )
-    if format == "json":
-        _json(report_payload)
+    if selected == "json":
+        rendered = json.dumps(report_payload, indent=2, sort_keys=True) + "\n"
+    elif selected == "markdown":
+        rendered = build_markdown_report(report_payload)
+    elif selected == "html":
+        rendered = build_html_report(report_payload)
+    elif selected == "csv":
+        rendered = build_csv_report(report_payload)
     else:
-        typer.echo(build_markdown_report(report_payload))
+        rendered = json.dumps(build_sarif_report(report_payload), indent=2, sort_keys=True) + "\n"
+    if output is not None:
+        if output.exists() and output.is_dir():
+            names = {
+                "json": "report.json",
+                "markdown": "report.md",
+                "html": "report.html",
+                "csv": "report.csv",
+                "sarif": "report.sarif",
+            }
+            target = output / names[selected]
+        else:
+            target = output
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(rendered, encoding="utf-8")
+        typer.echo(str(target))
+        return
+    if selected == "json":
+        _json(report_payload)
+    elif selected == "sarif":
+        _json(build_sarif_report(report_payload))
+    else:
+        typer.echo(rendered)
 
 
 @app.command(name="differential", help="Compare PDF processor results and document structures.")

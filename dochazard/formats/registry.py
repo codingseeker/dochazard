@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import importlib
 import re
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from dochazard.formats.base import FormatAdapter, FormatInspectionError
+from dochazard.formats.budget import InspectionTimeout
 from dochazard.formats.detection import compare_signals, normalise_mime
 from dochazard.formats.models import (
     DetectionResult,
@@ -47,8 +49,9 @@ class UnknownFormatError(FormatInspectionError):
 
 
 class FormatRegistry:
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._adapters: dict[str, FormatAdapter] = {}
+        self._clock = clock
 
     def register(self, adapter: FormatAdapter) -> None:
         format_id = getattr(adapter, "format_id", "")
@@ -150,7 +153,16 @@ class FormatRegistry:
                 selected = self.get(detected.format_id)
         if selected is None:
             raise UnknownFormatError("content did not match a registered format")
-        return selected.inspect(payload, limits=limits)
+        effective = limits or InspectionLimits()
+        started = self._clock()
+        report = selected.inspect(payload, limits=effective)
+        elapsed = self._clock() - started
+        if elapsed > effective.max_seconds:
+            raise InspectionTimeout(
+                f"{selected.format_id} inspection took {elapsed:.3f}s; "
+                f"limit is {effective.max_seconds:.3f}s"
+            )
+        return report
 
     def detect_file(
         self, path: str | Path, *, max_bytes: int | None = None

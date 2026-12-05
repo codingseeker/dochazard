@@ -147,11 +147,11 @@ class GzipAdapter(BaseFormatAdapter):
                 findings.append(warning("gzip-header-crc", "GZIP header CRC does not match"))
             position += 2
 
-        inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        inflater = zlib.decompressobj(-zlib.MAX_WBITS)
         output = b""
         decompression_error: str | None = None
         try:
-            output = inflater.decompress(payload, limits.max_uncompressed_bytes + 1)
+            output = inflater.decompress(payload[position:], limits.max_uncompressed_bytes + 1)
         except zlib.error as exc:
             decompression_error = str(exc)
         output_truncated = len(output) > limits.max_uncompressed_bytes
@@ -181,12 +181,11 @@ class GzipAdapter(BaseFormatAdapter):
             )
         if inflater.eof and not output_truncated:
             unused = inflater.unused_data
-            trailer_start = len(payload) - len(unused) - 8
-            if trailer_start >= position:
-                stored_crc = int.from_bytes(payload[trailer_start : trailer_start + 4], "little")
-                stored_size = int.from_bytes(
-                    payload[trailer_start + 4 : trailer_start + 8], "little"
-                )
+            if len(unused) < 8:
+                findings.append(warning("gzip-truncated", "GZIP stream has no complete trailer"))
+            else:
+                stored_crc = int.from_bytes(unused[0:4], "little")
+                stored_size = int.from_bytes(unused[4:8], "little")
                 computed_crc = zlib.crc32(output) & 0xFFFFFFFF
                 metadata["crc32_ok"] = stored_crc == computed_crc
                 metadata["isize_ok"] = stored_size == (len(output) & 0xFFFFFFFF)
@@ -196,14 +195,15 @@ class GzipAdapter(BaseFormatAdapter):
                     findings.append(
                         warning("gzip-size", "GZIP declared size does not match output")
                     )
-            if unused:
-                findings.append(
-                    info(
-                        "gzip-trailing-data",
-                        f"{len(unused)} bytes follow the GZIP member",
+                trailing = unused[8:]
+                if trailing:
+                    findings.append(
+                        info(
+                            "gzip-trailing-data",
+                            f"{len(trailing)} bytes follow the GZIP member",
+                        )
                     )
-                )
-                metadata["trailing_bytes"] = len(unused)
+                    metadata["trailing_bytes"] = len(trailing)
         nested = magic_format(output[:4096]) if output else None
         if nested in {"gzip", "tar", "zip"}:
             metadata["nested_format"] = nested

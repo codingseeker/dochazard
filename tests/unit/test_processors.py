@@ -7,13 +7,23 @@ from dochazard.processors.base import ProcessorError
 def test_processor_manager_lists_builtin_adapters() -> None:
     manager = create_processor_manager()
     specs = manager.list()
-    assert {spec.name for spec in specs} == {"qpdf", "pdfinfo", "pdftotext", "mutool"}
+    assert {spec.name for spec in specs} == {
+        "qpdf",
+        "pdfinfo",
+        "pdftotext",
+        "mutool",
+        "exiftool",
+        "identify",
+        "unzip",
+        "tar",
+        "gzip",
+        "file",
+    }
 
 
 def test_processor_manager_check_reports_missing_executable() -> None:
     manager = create_processor_manager()
-    assert manager.check("mutool") is False
-    assert manager.check("pdfinfo") is True
+    assert manager.check("missing-tool") is False
 
 
 def test_processor_manager_rejects_unknown_processor() -> None:

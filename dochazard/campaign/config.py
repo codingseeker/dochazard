@@ -99,54 +99,7 @@ def _parse_yaml(text: str) -> dict[str, Any]:
     return parsed
 
 
-def load_campaign(path: str | Path) -> CampaignConfig:
-    source = Path(path)
-    text = source.read_text(encoding="utf-8")
-    if source.suffix.lower() == ".json" or text.lstrip().startswith("{"):
-        import json
-
-        payload = json.loads(text)
-        return CampaignConfig(
-            name=str(payload.get("name", "unnamed")),
-            campaign_id=str(payload.get("campaign_id", "campaign-default")),
-            description=str(payload.get("description", "")),
-            modules=tuple(str(item) for item in payload.get("modules", [])),
-            transforms_level=int(payload.get("transforms_level", 0)),
-            seed=int(payload.get("seed", 0)),
-            output_dir=str(payload.get("output_dir", "results")),
-            processors=tuple(str(item) for item in payload.get("processors", [])),
-            execution_timeout_seconds=float(payload.get("execution_timeout_seconds", 30.0)),
-            max_documents=int(payload.get("max_documents", 50)),
-            network_enabled=bool(payload.get("network_enabled", True)),
-            callback=_callback_from_mapping(payload.get("callback") or {}),
-            report_format=str(payload.get("report_format", "json")),
-        )
-    values = _parse_yaml(text)
-    callback_payload = values.get("callback") or {}
-    if not isinstance(callback_payload, dict):
-        raise CampaignError("campaign callback must be a mapping")
-    return CampaignConfig(
-        name=str(values.get("name", "unnamed")),
-        campaign_id=str(values.get("campaign_id", "campaign-default")),
-        description=str(values.get("description") or ""),
-        modules=tuple(str(item) for item in values.get("modules") or []),
-        transforms_level=int(values.get("transforms_level") or 0),
-        seed=int(values.get("seed") or 0),
-        output_dir=str(values.get("output_dir") or "results"),
-        processors=tuple(str(item) for item in values.get("processors") or []),
-        execution_timeout_seconds=float(values.get("execution_timeout_seconds") or 30.0),
-        max_documents=int(values.get("max_documents") or 50),
-        network_enabled=bool(
-            values.get("network_enabled") if values.get("network_enabled") is not None else True
-        ),
-        callback=_callback_from_mapping(callback_payload),
-        report_format=str(values.get("report_format") or "json"),
-    )
-
-
 def _callback_from_mapping(payload: dict[str, Any]) -> CallbackConfig:
-    from dochazard.callback import CallbackConfig
-
     if not payload:
         return CallbackConfig(base_url="http://127.0.0.1:8080/callback", network_enabled=True)
     base_url = str(payload.get("base_url") or "http://127.0.0.1:8080/callback")
@@ -159,3 +112,50 @@ def _callback_from_mapping(payload: dict[str, Any]) -> CallbackConfig:
         ),
         host=str(payload.get("host") or "127.0.0.1"),
     )
+
+
+def _string_tuple(values: object) -> tuple[str, ...]:
+    if values is None:
+        return ()
+    if not isinstance(values, (list, tuple)):
+        raise CampaignError("campaign list fields must contain a list of values")
+    return tuple(str(item) for item in values)
+
+
+def _config_from_mapping(payload: dict[str, Any]) -> CampaignConfig:
+    callback_payload = payload.get("callback") or {}
+    if not isinstance(callback_payload, dict):
+        raise CampaignError("campaign callback must be a mapping")
+    return CampaignConfig(
+        name=str(payload.get("name", "unnamed")),
+        campaign_id=str(payload.get("campaign_id", "campaign-default")),
+        description=str(payload.get("description") or ""),
+        modules=_string_tuple(payload.get("modules") or []),
+        formats=_string_tuple(payload.get("formats") or []),
+        format_tests=_string_tuple(payload.get("format_tests") or []),
+        transforms_level=int(payload.get("transforms_level") or 0),
+        seed=int(payload.get("seed") or 0),
+        output_dir=str(payload.get("output_dir") or "results"),
+        processors=_string_tuple(payload.get("processors") or []),
+        execution_timeout_seconds=float(payload.get("execution_timeout_seconds") or 30.0),
+        max_documents=int(payload.get("max_documents") or 50),
+        network_enabled=bool(
+            payload.get("network_enabled") if payload.get("network_enabled") is not None else True
+        ),
+        callback=_callback_from_mapping(callback_payload),
+        report_format=str(payload.get("report_format") or "json"),
+    )
+
+
+def load_campaign(path: str | Path) -> CampaignConfig:
+    source = Path(path)
+    text = source.read_text(encoding="utf-8")
+    if source.suffix.lower() == ".json" or text.lstrip().startswith("{"):
+        import json
+
+        payload = json.loads(text)
+        if not isinstance(payload, dict):
+            raise CampaignError("campaign configuration must be a mapping")
+        return _config_from_mapping(payload)
+    values = _parse_yaml(text)
+    return _config_from_mapping(values)

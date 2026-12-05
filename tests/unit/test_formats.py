@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import format_factories as factories
 import pytest
 
 from dochazard.formats import (
@@ -25,7 +26,6 @@ from dochazard.formats import (
     signals_for_path,
 )
 from dochazard.formats.models import FormatInfo
-from tests.unit import format_factories as factories
 
 
 def test_registry_discovers_all_adapters() -> None:
@@ -140,24 +140,20 @@ def test_extension_and_mime_mismatch_are_reported() -> None:
 
 
 def test_extension_mime_disagreement_is_reported() -> None:
-    comparison = compare_signals(
-        None, extension=".png", declared_mime="application/pdf"
-    )
+    comparison = compare_signals(None, extension=".png", declared_mime="application/pdf")
     codes = {finding.code for finding in comparison.findings}
     assert "extension-mime-disagreement" in codes
     assert "unknown-format" in codes
 
 
 def test_unknown_extension_and_mime_are_reported() -> None:
-    comparison = compare_signals(
-        None, extension=".weird", declared_mime="application/x-weird"
-    )
+    comparison = compare_signals(None, extension=".weird", declared_mime="application/x-weird")
     codes = {finding.code for finding in comparison.findings}
     assert {"unknown-extension", "unknown-mime"} <= codes
 
 
 def test_missing_extension_is_informational() -> None:
-    comparison = compare_signals(factories.make_png(), declared_mime="image/png")
+    comparison = get_registry().compare_signals(factories.make_png(), declared_mime="image/png")
     assert comparison.extension_matches is None
     assert any(finding.code == "no-extension" for finding in comparison.findings)
 

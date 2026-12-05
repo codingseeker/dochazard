@@ -306,6 +306,7 @@ class JpegAdapter(BaseFormatAdapter):
             findings.append(error("jpeg-soi", "missing JPEG start-of-image marker"))
             return report_for(self, payload, detected=False, findings=findings)
 
+        markers.append({"marker": "FFD8", "offset": 0, "length": 0})
         position = 2
         seen_eoi = False
         while position < len(payload):
@@ -506,9 +507,9 @@ class GifAdapter(BaseFormatAdapter):
                     0xFF: "application",
                 }.get(label, f"extension-{label:02X}")
                 extensions.append(name)
-                if label == 0xFF and position + 11 <= len(payload):
+                if label == 0xFF and position + 12 <= len(payload):
                     metadata.setdefault("application_ids", []).append(
-                        _truncate(payload[position : position + 11], 16)
+                        _truncate(payload[position + 1 : position + 12], 16)
                     )
                 if label == 0xF9 and position < len(payload):
                     block_size = payload[position]

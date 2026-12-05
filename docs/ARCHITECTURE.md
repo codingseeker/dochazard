@@ -74,14 +74,36 @@ dochazard/
 │   ├── config.py        campaign configuration loader
 │   ├── engine.py        campaign execution
 │   └── result.py        campaign test and result models
+├── formats/
+│   ├── base.py          format adapter protocol and report helpers
+│   ├── models.py        shared detection, finding and limit models
+│   ├── registry.py      adapter registry, detection and inspection
+│   ├── detection.py     extension, MIME and magic-byte comparison
+│   ├── images.py        PNG, JPEG, GIF, WebP, TIFF and BMP adapters
+│   ├── text.py          text, Markdown, HTML, XML, SVG and RTF adapters
+│   ├── office.py        DOCX, PPTX, XLSX, ODF and EPUB adapters
+│   ├── archives.py      GZIP and TAR adapters
+│   ├── ziputil.py       bounded ZIP container inspection
+│   ├── xmlutil.py       bounded entity-safe XML parser
+│   ├── pdf.py           PDF adapter
+│   ├── polyglot.py      signature and polyglot indicators
+│   ├── inventory.py     embedded-content inventory
+│   ├── budget.py        inspection time budget
+│   └── validation.py    structural and security assessment split
+├── testing/
+│   ├── generators.py    deterministic fixtures for every format
+│   ├── fixtures.py      fixture catalog and dispatch
+│   ├── mutations.py     controlled malformed generation
+│   ├── transforms.py    format-specific transformation interfaces
+│   └── manifests.py     format test manifests and evaluators
 ├── processors/
-│   ├── base.py          processor contracts
-│   ├── adapters.py      qpdf/pdfinfo/pdftotext/mutool adapters
-│   └── manager.py       processor manager
+│   ├── base.py          processor contracts and normalized results
+│   ├── adapters.py      PDF, image, office, archive and file adapters
+│   └── manager.py       capability discovery and compatibility matrix
 ├── reports/
 │   └── __init__.py      JSON and Markdown report builders
 ├── differential/
-│   └── __init__.py      processor and structural comparison
+│   └── __init__.py      processor, metadata, structure and report comparison
 └── utils/
     ├── filesystem.py    path resolution, atomic writes, PDF discovery
     ├── hashing.py       SHA-256 helpers
@@ -89,9 +111,10 @@ dochazard/
     └── logging.py       text/JSON logger configuration
 ```
 
-Present in 1.0: `callback/`, `campaign/`, `processors/`, `reports/` and
-`differential/`. The `payloads/` namespace is not part of the implemented
-package. No placeholder implementations are shipped.
+Implemented namespaces include `formats/`, `testing/`, `callback/`,
+`campaign/`, `processors/`, `reports/` and `differential/`. The `payloads/`
+namespace is not part of the implemented package. No placeholder
+implementations are shipped.
 
 ## 3. Core object model
 
@@ -371,3 +394,42 @@ These boundaries are design constraints and are enforced by tests:
   behavior or generated filenames.
 - **Differential:** processor results and document structures are compared to
   reproduce observed discrepancies.
+
+## 14. Format inspection and security assessment
+
+`formats/registry.py` loads adapters from the image, text, office, archive and
+PDF modules. Detection is content-driven; extensions and MIME values are
+compared as secondary signals.
+
+`formats/validation.py` separates:
+
+- `StructuralValidation`: detection, truncation, malformed state, errors and
+  warnings.
+- `SecurityAssessment`: active content, external references, embedded content,
+  suspicious inventory items, polyglot indicators, observations and risk level.
+
+`formats/polyglot.py` scans content signatures and reports embedded formats.
+`formats/inventory.py` classifies container entries and findings.
+`formats/budget.py` and `InspectionLimits` bound time, bytes, entries, depth,
+decompressed output, text and nesting.
+
+The XML parser blocks external entity resolution and enforces node, depth and
+text limits. ZIP inspection reads members in memory and never extracts to disk.
+
+## 15. Security-testing and processor layers
+
+`testing/generators.py` produces deterministic safe fixtures for every format.
+`testing/mutations.py` applies controlled malformed mutations.
+`testing/transforms.py` provides format-specific byte transformations.
+`testing/manifests.py` declares format test manifests with expected findings and
+evaluates them through the validation layer.
+
+`processors/base.py` defines processor specifications, operations, raw results
+and normalized results. `processors/adapters.py` provides PDF, image, office,
+archive and file adapters. `processors/manager.py` discovers capabilities and
+builds compatibility matrices.
+
+`differential/__init__.py` compares processor results, normalized results,
+metadata, structures, diagnostics and full inspection reports. The comparison
+layer is format-agnostic; PDF object comparison remains available for PDF
+workflows.

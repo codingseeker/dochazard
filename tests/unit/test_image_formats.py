@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import struct
-
+import format_factories as factories
 import pytest
 
 from dochazard.formats import inspect_bytes
-from tests.unit import format_factories as factories
 
 
 def codes(payload: bytes) -> set[str]:
@@ -71,9 +69,7 @@ def test_jpeg_trailing_data_is_reported() -> None:
 
 
 def test_gif_metadata_and_blocks() -> None:
-    report = inspect_bytes(
-        factories.make_gif(width=3, height=4, comment="hello", application=True)
-    )
+    report = inspect_bytes(factories.make_gif(width=3, height=4, comment="hello", application=True))
     assert report.format_id == "gif"
     assert report.metadata["version"] == "GIF89a"
     assert report.metadata["width"] == 3
@@ -169,8 +165,9 @@ def test_image_reports_are_deterministic() -> None:
 
 def test_invalid_png_signature() -> None:
     report = inspect_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 4, format_id="png")
-    assert not report.detected
-    assert any(finding.code.startswith("png-") for finding in report.findings)
+    assert report.detected
+    codes = {finding.code for finding in report.findings}
+    assert {"png-missing-ihdr", "png-missing-iend"} <= codes
 
 
 def test_png_invalid_crc_value() -> None:

@@ -45,6 +45,12 @@ def _positive(value: int, name: str) -> int:
     return value
 
 
+def _positive_float(value: float, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ValueError(f"{name} must be a positive number")
+    return float(value)
+
+
 @dataclass(frozen=True, slots=True)
 class InspectionLimits:
     max_bytes: int = 50 * 1024 * 1024
@@ -53,6 +59,7 @@ class InspectionLimits:
     max_uncompressed_bytes: int = 256 * 1024 * 1024
     max_text_bytes: int = 8 * 1024 * 1024
     max_nesting: int = 4
+    max_seconds: float = 30.0
 
     def __post_init__(self) -> None:
         for name in (
@@ -64,6 +71,7 @@ class InspectionLimits:
             "max_nesting",
         ):
             _positive(getattr(self, name), name)
+        _positive_float(self.max_seconds, "max_seconds")
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,7 +242,7 @@ class SignalComparison:
 
     @property
     def consistent(self) -> bool:
-        return not any(finding.is_error for finding in self.findings)
+        return all(finding.severity is Severity.INFO for finding in self.findings)
 
     def to_dict(self) -> dict[str, Any]:
         return {
