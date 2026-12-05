@@ -1,5 +1,3 @@
-"""Configuration loading with TOML files and environment overrides."""
-
 from __future__ import annotations
 
 import os
@@ -41,13 +39,11 @@ _ENV_KEYS = {
 
 
 class ConfigError(ValueError):
-    """Raised when configuration is missing or invalid."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class Config:
-    """Resolved DocHazard configuration."""
-
     output_dir: Path = Path("artifacts")
     seed: int = 0
     log_level: str = "WARNING"
@@ -118,7 +114,6 @@ def find_config_file(
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> Path | None:
-    """Find an explicit or default configuration file, if one exists."""
 
     environment = os.environ if env is None else env
     explicit = environment.get("DOCHAZARD_CONFIG")
@@ -169,7 +164,6 @@ def load_config(
     env: Mapping[str, str] | None = None,
     cwd: Path | None = None,
 ) -> Config:
-    """Load configuration from a TOML file and apply environment overrides."""
 
     environment = os.environ if env is None else env
     config_path: Path | None = (

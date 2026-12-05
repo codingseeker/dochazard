@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
-| earlier | Not released |
+| 0.3.x | Yes |
+| earlier | Superseded |
 
 ## Reporting a vulnerability in DocHazard
 
@@ -19,8 +19,8 @@ Please include:
 - Operating system and Python version.
 - Reproduction steps or a minimal proof of concept.
 - Impact and prerequisites.
-- Whether the issue affects generation, validation, configuration, CLI or
-  future components.
+- Whether the issue affects generation, transformation, validation,
+  configuration, CLI or future components.
 - Any suggested fix.
 
 The maintainers will acknowledge the report, investigate, and coordinate a
@@ -54,8 +54,10 @@ Out of scope:
 - Treat artifacts, manifests and reports as sensitive test data.
 - Do not use the tool for credential theft, arbitrary command execution,
   persistence, stealth or unrestricted data extraction.
-- Version 0.1 performs no network operations. Later versions require explicit
-  callback and target configuration.
+- Version 0.3 performs no network operations and invokes no subprocesses.
+  Later versions require explicit callback and target configuration.
+- Malformed transformation outputs are intentionally invalid; process them only
+  in an isolated environment.
 
 ## Security design documents
 

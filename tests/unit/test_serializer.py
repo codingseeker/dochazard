@@ -1,5 +1,3 @@
-"""Tests for PDF serialization."""
-
 from __future__ import annotations
 
 import math
@@ -20,6 +18,7 @@ from dochazard.core.objects import (
 )
 from dochazard.core.parser import Parser
 from dochazard.core.serializer import (
+    SerializationOptions,
     encode_hex_string,
     encode_literal_string,
     encode_name,
@@ -100,3 +99,103 @@ def test_stream_serialization_uses_actual_length() -> None:
 def test_indirect_object_serialization() -> None:
     obj = IndirectObject(4, 1, PdfDictionary({b"A": PdfNumber(1)}))
     assert serialize_indirect_object(obj) == b"4 1 obj\n<</A 1>>\nendobj\n"
+
+
+def test_serialization_options_validate_values() -> None:
+    with pytest.raises(ValueError):
+        SerializationOptions(name_encoding="invalid")
+    with pytest.raises(ValueError):
+        SerializationOptions(string_encoding="invalid")
+    with pytest.raises(ValueError):
+        SerializationOptions(dictionary_order="invalid")
+    with pytest.raises(ValueError):
+        SerializationOptions(spacing="invalid")
+
+
+def test_name_hex_encoding_option() -> None:
+    options = SerializationOptions(name_encoding="hex")
+    assert serialize_object(PdfName(b"Type"), options) == b"/#54#79#70#65"
+    assert serialize_object(PdfName(b""), options) == b"/"
+
+
+def test_string_encoding_options() -> None:
+    value = PdfString(b"a\x00b")
+    assert serialize_object(value) == b"(a\\000b)"
+    assert (
+        serialize_object(
+            value,
+            SerializationOptions(string_encoding="literal"),
+        )
+        == b"(a\\000b)"
+    )
+    assert (
+        serialize_object(
+            value,
+            SerializationOptions(string_encoding="hex"),
+        )
+        == b"<610062>"
+    )
+    assert (
+        serialize_object(
+            PdfString.hex(b"\x01\x02"),
+            SerializationOptions(string_encoding="auto"),
+        )
+        == b"<0102>"
+    )
+
+
+def test_dictionary_order_options() -> None:
+    value = PdfDictionary(
+        {
+            b"C": PdfNumber(3),
+            b"A": PdfNumber(1),
+            b"B": PdfNumber(2),
+        }
+    )
+    assert serialize_object(value) == b"<</C 3 /A 1 /B 2>>"
+    assert (
+        serialize_object(
+            value,
+            SerializationOptions(dictionary_order="sorted"),
+        )
+        == b"<</A 1 /B 2 /C 3>>"
+    )
+    assert (
+        serialize_object(
+            value,
+            SerializationOptions(dictionary_order="reverse"),
+        )
+        == b"<</B 2 /A 1 /C 3>>"
+    )
+
+
+def test_pretty_spacing_option() -> None:
+    options = SerializationOptions(spacing="pretty")
+    assert serialize_object(PdfArray([PdfNumber(1), PdfNumber(2)]), options) == (b"[\n  1\n  2\n]")
+    assert (
+        serialize_object(
+            PdfDictionary({b"A": PdfNumber(1), b"B": PdfArray([])}),
+            options,
+        )
+        == b"<<\n  /A 1\n  /B []\n>>"
+    )
+    assert serialize_object(PdfDictionary(), options) == b"<<>>"
+    assert serialize_object(PdfArray([]), options) == b"[]"
+
+
+def test_stream_serialization_with_options() -> None:
+    stream = PdfStream(
+        PdfDictionary({b"B": PdfNumber(2), b"A": PdfNumber(1)}),
+        b"data",
+    )
+    encoded = serialize_object(
+        stream,
+        SerializationOptions(
+            dictionary_order="sorted",
+            spacing="pretty",
+            name_encoding="hex",
+        ),
+    )
+    assert encoded == (
+        b"<<\n  /#41 1\n  /#42 2\n  /#4C#65#6E#67#74#68 4\n>>\nstream\ndata\nendstream"
+    )

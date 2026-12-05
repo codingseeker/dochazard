@@ -1,5 +1,3 @@
-"""Structured logging for DocHazard."""
-
 from __future__ import annotations
 
 import json
@@ -15,8 +13,6 @@ _FORMATS = {"text", "json"}
 
 
 class JsonFormatter(logging.Formatter):
-    """Emit one JSON object per log record."""
-
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
             "timestamp": datetime.now(UTC).isoformat(),
@@ -33,8 +29,6 @@ class JsonFormatter(logging.Formatter):
 
 
 class TextFormatter(logging.Formatter):
-    """Compact, human-readable log format."""
-
     def __init__(self) -> None:
         super().__init__("%(levelname)s %(name)s: %(message)s")
 
@@ -53,11 +47,6 @@ def configure_logging(
     quiet: bool = False,
     verbose: bool = False,
 ) -> None:
-    """Configure the ``dochazard`` logger tree.
-
-    ``quiet`` takes precedence over ``verbose``.  Logs go to stderr so that
-    machine-readable command output on stdout stays clean.
-    """
 
     if format not in _FORMATS:
         raise ValueError(f"unknown log format: {format!r}")
@@ -83,7 +72,6 @@ def configure_logging(
 
 
 def get_logger(name: str) -> logging.Logger:
-    """Return a namespaced DocHazard logger."""
 
     if name == "dochazard" or name.startswith("dochazard."):
         return logging.getLogger(name)

@@ -189,7 +189,7 @@ or converter to accept or reject a sample. There is no built-in check that a
 generated file has consistent xref offsets, resolvable references or correct
 stream lengths.
 
-This is the most important foundation gap. DocHazard 0.1 implements a
+This is the most important foundation gap. DocHazard implements a
 dependency-free structural validator and records validation status separately
 from generation.
 

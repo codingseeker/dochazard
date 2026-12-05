@@ -1,10 +1,3 @@
-"""In-memory representation of PDF objects.
-
-The object model intentionally stores PDF-level values rather than Python
-values.  That keeps serialization decisions (string escaping, name encoding,
-number formatting, stream lengths) explicit and testable.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -13,18 +6,16 @@ from typing import Any
 
 
 class PdfObject:
-    """Base class for every PDF value."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class PdfNull(PdfObject):
-    """The PDF ``null`` object."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class PdfBool(PdfObject):
-    """A PDF boolean."""
-
     value: bool
 
     def __post_init__(self) -> None:
@@ -34,11 +25,6 @@ class PdfBool(PdfObject):
 
 @dataclass(frozen=True, slots=True)
 class PdfNumber(PdfObject):
-    """A PDF integer or real number.
-
-    ``bool`` is rejected even though it is a subclass of ``int``.
-    """
-
     value: int | float
 
     def __post_init__(self) -> None:
@@ -52,12 +38,6 @@ class PdfNumber(PdfObject):
 
 @dataclass(frozen=True, slots=True)
 class PdfString(PdfObject):
-    """A PDF string, stored as decoded bytes.
-
-    ``hexadecimal`` records the preferred serialized form; it does not change
-    the meaning of ``data``.
-    """
-
     data: bytes
     hexadecimal: bool = False
 
@@ -80,8 +60,6 @@ class PdfString(PdfObject):
 
 @dataclass(frozen=True, slots=True)
 class PdfName(PdfObject):
-    """A PDF name, stored without the leading slash and with escapes decoded."""
-
     value: bytes
 
     def __post_init__(self) -> None:
@@ -99,8 +77,6 @@ class PdfName(PdfObject):
 
 @dataclass(slots=True)
 class PdfArray(PdfObject):
-    """A PDF array."""
-
     items: list[PdfObject] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -118,12 +94,6 @@ class PdfArray(PdfObject):
 
 @dataclass(slots=True)
 class PdfDictionary(PdfObject):
-    """A PDF dictionary.
-
-    Keys are normalised to bytes (without a leading slash).  Insertion order is
-    preserved so that deterministic construction produces deterministic bytes.
-    """
-
     entries: dict[bytes, PdfObject] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -165,13 +135,6 @@ class PdfDictionary(PdfObject):
 
 @dataclass(slots=True)
 class PdfStream(PdfObject):
-    """A PDF stream object.
-
-    ``Length`` is always kept in sync with the actual payload.  Filters are not
-    applied by the object model; a transformation stage may replace ``data``
-    and add the corresponding filter entry later.
-    """
-
     dictionary: PdfDictionary
     data: bytes
 
@@ -195,8 +158,6 @@ class PdfStream(PdfObject):
 
 @dataclass(frozen=True, slots=True)
 class PdfReference(PdfObject):
-    """An indirect object reference such as ``12 0 R``."""
-
     object_number: int
     generation: int = 0
 
@@ -213,8 +174,6 @@ class PdfReference(PdfObject):
 
 @dataclass(frozen=True, slots=True)
 class IndirectObject:
-    """An indirect object together with its object number and generation."""
-
     object_number: int
     generation: int
     value: PdfObject
@@ -248,11 +207,6 @@ def _normalise_key(key: str | bytes) -> bytes:
 
 
 def to_pdf(value: Any) -> PdfObject:
-    """Convert a convenient Python value to a PDF object.
-
-    Existing :class:`PdfObject` instances are returned unchanged.  Strings and
-    bytes become PDF strings; mapping keys become PDF names.
-    """
 
     if isinstance(value, PdfObject):
         return value

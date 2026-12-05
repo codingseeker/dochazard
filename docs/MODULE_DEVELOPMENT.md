@@ -1,214 +1,196 @@
 # Module Development
 
-## Status in 0.1
+## 1. Module contract
 
-There is no module registry or security-module API in 0.1. The package ships
-one foundation generator in `dochazard/generators/base.py`. This document
-explains:
-
-1. How to extend the current construction engine safely.
-2. The planned module contract for phase 0.2.
-
-The planned interface is a design target, not an implemented API. Do not write
-production modules against it until 0.2 is released and documented.
-
-## 1. Current extension points
-
-### PDF object model
-
-Use `dochazard.core.objects` to represent PDF values:
+A module is a declarative record in `dochazard/modules/manifest.py`:
 
 ```python
-from dochazard.core.objects import (
-    PdfArray,
-    PdfDictionary,
-    PdfName,
-    PdfNumber,
-    PdfReference,
-    PdfStream,
-    PdfString,
-)
+@dataclass(frozen=True, slots=True)
+class Module:
+    manifest: ModuleManifest
+    generate: Callable[[ModuleContext], bytes]
+    validate_features: Callable[[LoadedPdf], tuple[ModuleCheck, ...]]
 ```
 
-Build dictionaries with `PdfDictionary({...})`. Keys may be `str` or `bytes`
-and are normalised to bytes. Values are converted with `to_pdf`, so Python
-strings, numbers, lists and mappings are accepted.
+`ModuleManifest` records:
 
-### Document assembly
+| Field | Meaning |
+|---|---|
+| `id` | Stable ID matching `PDF-<CATEGORY>-<NNN>` |
+| `name` | Short display name |
+| `description` | What the artifact contains |
+| `category` | One of the six `ModuleCategory` values |
+| `target_feature` | The PDF feature under test |
+| `expected_document_behavior` | What a reader may do with the document |
+| `expected_security_behavior` | The security-relevant expectation, not a finding |
+| `safety_classification` | `passive`, `controlled`, `external-interaction` or `malformed-feature` |
+| `external_interaction` | `none`, `optional` or `required-when-opened` |
+| `required_configuration` | Context keys that must be supplied |
+| `references` | Specification or research references |
+| `tags` | Searchable labels |
+| `version` | Module contract version |
+| `expected_structurally_valid` | Whether the artifact must pass structural validation |
+| `notes` | Additional constraints or limitations |
+
+`ModuleContext` carries the seed, an optional explicit external target, title,
+text and string parameters.
+
+`ModuleCheck` is a named pass/fail result with `error` or `warning` severity.
+
+## 2. Registry and categories
+
+`dochazard/modules/registry.py` imports the six category packages:
+
+- `dochazard.modules.actions`
+- `dochazard.modules.annotations`
+- `dochazard.modules.javascript`
+- `dochazard.modules.forms`
+- `dochazard.modules.embedded`
+- `dochazard.modules.metadata`
+
+Each package exposes a `MODULES` tuple. The registry aggregates them on first
+use, rejects duplicate IDs, and provides listing, category filtering, ID
+selection, `--all`, exclusion, required-configuration checks, summaries and
+metadata dictionaries.
+
+To add a module, add a `Module` to the appropriate package's `MODULES` tuple.
+No second manual list needs updating.
+
+## 3. Generation
+
+Use `dochazard/generators/builder.py` for shared document assembly:
 
 ```python
-from dochazard.core.document import PdfDocument
-from dochazard.core.objects import (
-    PdfArray,
-    PdfDictionary,
-    PdfName,
-    PdfNumber,
-)
+from dochazard.generators.builder import create_module_document
+from dochazard.generators.helpers import link_annotation, uri_action
+from dochazard.modules.manifest import ModuleContext
 
-document = PdfDocument(version="1.7")
-content = document.add_stream(b"BT ET")
-page = document.add_object(
-    PdfDictionary(
-        {
-            b"Type": PdfName(b"Page"),
-            b"MediaBox": PdfArray([PdfNumber(0), PdfNumber(0), PdfNumber(612), PdfNumber(792)]),
-            b"Contents": content,
-        }
+
+def generate_uri(context: ModuleContext) -> bytes:
+    assembly = create_module_document(
+        "PDF-ACTION-001",
+        "URI action annotation",
+        "A link annotation carries a URI action.",
+        seed=context.seed,
     )
-)
-pages = document.add_object(
-    PdfDictionary(
-        {
-            b"Type": PdfName(b"Pages"),
-            b"Kids": PdfArray([page]),
-            b"Count": PdfNumber(1),
-        }
+    page_ref = assembly.page_refs[0]
+    annotation = link_annotation(
+        (72, 680, 320, 710),
+        action_dictionary=uri_action(
+            context.external_target
+            or "https://example.invalid/dochazard/action-uri"
+        ),
     )
+    assembly.add_annotation(page_ref, annotation)
+    return assembly.finish()
+```
+
+`DocumentAssembly` provides:
+
+- `add_page(lines, page_size=...)`
+- `add_annotation(page_ref, annotation, set_parent=True)`
+- `add_object(value)` and `add_stream(data, dictionary=...)`
+- `set_catalog_entry(key, value)` and `set_info_entry(key, value)`
+- `add_name_tree(key, [(name, reference), ...])`
+- `add_embedded_file(...)`
+- `add_xmp_metadata(xml)`
+- `ensure_acroform()` and `add_form_field(...)`
+- `finish()` to serialize the document
+
+`create_module_document` writes a module marker into the info dictionary. The
+default feature validator checks that marker, which prevents a validator from
+passing against an artifact generated by a different module.
+
+Build dictionaries with `PdfDictionary`, `PdfArray`, `PdfName`, `PdfString`,
+`PdfNumber`, `PdfReference` and `PdfStream` from `dochazard.core.objects`.
+Python strings, numbers, lists and mappings are accepted by `to_pdf`.
+
+## 4. Feature validation
+
+A validator receives a `LoadedPdf` and returns `ModuleCheck` results:
+
+```python
+from dochazard.core.loader import LoadedPdf
+from dochazard.modules.checks import (
+    check_annotation_action,
+    check_module_marker,
 )
-page[b"Parent"] = pages
-catalog = document.add_object(PdfDictionary({b"Type": PdfName(b"Catalog"), b"Pages": pages}))
-document.set_root(catalog)
-data = document.to_bytes()
+from dochazard.modules.manifest import ModuleCheck
+
+
+def validate_uri(loaded: LoadedPdf) -> tuple[ModuleCheck, ...]:
+    return (
+        *check_module_marker(loaded, "PDF-ACTION-001"),
+        *check_annotation_action(loaded, "URI"),
+    )
 ```
 
-`add_object` returns a `PdfReference`. Add objects in dependency order when a
-dictionary needs a reference, or add a placeholder object and mutate its
-dictionary before serialization. Object numbers must be unique. For a complete
-working generator, see `dochazard/generators/base.py`.
+`modules/checks.py` contains reusable helpers for annotations, actions, open
+actions, page additional actions, name trees, embedded files, form fields, XMP
+metadata and malformed features. Add a helper when a new structural pattern is
+shared by multiple modules.
 
-Streams:
+Validation is evidence-based. A passing feature check confirms that the
+intended structure is present; it does not prove exploitability or predict
+reader behavior.
 
-```python
-from dochazard.core.streams import stream_from_bytes
+## 5. Rules for a new module
 
-stream = stream_from_bytes(b"payload", entries={"Type": "EmbeddedFile"})
-stream_ref = document.add_object(stream)
-```
-
-### Validation
-
-Always validate generated bytes before reporting success:
-
-```python
-from dochazard.core.validation import validate_pdf_bytes
-
-result = validate_pdf_bytes(data)
-if not result.valid:
-    raise RuntimeError([issue.message for issue in result.errors])
-```
-
-Validation is structural. It does not execute the document.
-
-### Writing
-
-Use `document.write(path, force=False, max_bytes=...)` or
-`dochazard.utils.filesystem.write_bytes`. Do not call `open(path, "wb")`
-directly in new code; the shared helper enforces overwrite and size policy.
-
-## 2. Rules for any new generator
-
-1. **Deterministic.** No timestamps, unseeded randomness or environment-
-   dependent ordering in artifact bytes.
-2. **Explicit metadata.** Record title, intent, seed and feature mapping.
-3. **No automatic execution.** Never open, render or send the artifact.
-4. **No implicit network.** Generation must not contact a callback endpoint.
-5. **Valid by default.** Malformed cases must be a separate, clearly labelled
-   path.
-6. **Validated.** Run structural validation and carry the result forward.
-7. **Bounded.** Respect `max_artifact_bytes` and avoid loading large corpora
-   into memory unnecessarily.
-8. **Tested.** Add unit tests and at least one integration/regression test.
-9. **Documented.** Explain the feature under test and the expected behaviour.
-10. **Authorized.** Do not implement excluded capabilities from
+1. **Stable ID.** Use the category prefix and a zero-padded number.
+2. **Complete metadata.** Fill every manifest field and add at least one
+   reference.
+3. **Deterministic generation.** Use `context.seed`; no timestamps or unseeded
+   randomness.
+4. **No automatic execution.** Never open, render, submit or send the artifact.
+5. **No implicit network.** Generation must not contact a callback endpoint.
+6. **Reserved defaults.** External targets default to the `.invalid` domain.
+7. **Structural validity.** Produce a structurally valid PDF. Malformed
+   features must be a deliberately classified `malformed-feature` module.
+8. **Feature validation.** The validator must confirm the intended feature and
+   include the module marker.
+9. **Bounded output.** Respect `max_artifact_bytes`.
+10. **Tests.** Cover metadata, deterministic output, distinct artifact bytes,
+    feature validation and the wrong-artifact failure path.
+11. **Documentation.** Explain the feature and the expected behavior.
+12. **Authorized use.** Do not implement excluded capabilities from
     `SECURITY_MODEL.md`.
 
-## 3. Planned module contract (0.2)
+## 6. Test requirements
 
-The following shape is under design. Names and fields may change.
+The suite already loops over every registered module. A new module is covered
+when:
 
-```python
-from dataclasses import dataclass
-from typing import Any
+- its manifest fields are complete and unique;
+- the ID matches its category prefix;
+- generation is deterministic for a fixed seed;
+- output changes with the seed;
+- the artifact passes structural validation;
+- the feature validator passes;
+- the module marker matches;
+- the validator rejects an artifact from another module;
+- the artifact is byte-distinct from every other module;
+- generation performs no socket or subprocess activity;
+- external targets use a reserved or explicitly supplied host.
 
-from dochazard.core.document import PdfDocument
+Add a module-specific test when the feature has a structural nuance that the
+generic loop cannot assert.
 
+## 7. Documentation requirements
 
-@dataclass(frozen=True)
-class ModuleManifest:
-    module_id: str  # e.g. PDF-ACTION-001
-    name: str
-    description: str
-    category: str  # actions, javascript, forms, ...
-    target_feature: str
-    safety_class: str  # inert, controlled-active, malformed
-    requires_network: bool
-    requires_parameters: tuple[str, ...]
-    expected_document_behaviour: str
-    expected_security_behaviour: str
-    references: tuple[str, ...] = ()
+Each module's manifest is the authoritative documentation. The module ID, name,
+description, target feature, expected document and security behavior, safety
+classification, external-interaction level, required configuration, references
+and notes are all exposed by `dochazard modules info <ID> --json`.
 
+When adding a category, update:
 
-@dataclass
-class ModuleContext:
-    seed: int
-    parameters: dict[str, Any]
-    callback_base_url: str | None = None
+- `docs/USAGE.md` category table;
+- `docs/FEATURE_MATRIX.md` coverage row;
+- `docs/ARCHITECTURE.md` package map;
+- `README.md` module table;
+- `tests/regression` expected module IDs.
 
-
-class PdfModule:
-    manifest: ModuleManifest
-
-    def generate(self, document: PdfDocument, context: ModuleContext) -> None:
-        """Add objects to the document and return None."""
-
-    def validate(self, data: bytes) -> tuple[bool, list[str]]:
-        """Perform module-specific structural checks."""
-```
-
-Design constraints for the real implementation:
-
-- A module adds objects to an existing `PdfDocument`; it does not write files.
-- A module never executes a document or contacts a network endpoint.
-- Callback URLs are an explicit parameter, never a hidden default.
-- Required parameters are validated before generation.
-- The registry is declarative or auto-discovered; there is no second manual
-  list to maintain.
-- Every module appears in `modules list`, `modules info` and the artifact
-  manifest.
-- Composition checks reference collisions and incompatible features.
-- Module-specific validation is separate from general structural validation.
-- A module's expected security behaviour is recorded as an expectation, not a
-  finding.
-
-## 4. Test requirements for a module
-
-- Manifest fields are complete and unique.
-- Generation is deterministic for a fixed seed and parameter set.
-- The artifact passes structural validation (or is explicitly classified as
-  malformed).
-- The target PDF feature is present at the expected location.
-- Required parameters are enforced.
-- Network requirements are declared and false by default.
-- Composition with at least one other module preserves references.
-- A regression fixture pins the artifact hash for the documented seed.
-
-## 5. Documentation requirements
-
-Each module needs:
-
-- ID, name and description.
-- Category and target PDF feature.
-- Parameters and defaults.
-- Safety classification.
-- External interaction requirements.
-- Expected document behaviour.
-- Expected security-relevant behaviour.
-- Validation rules.
-- Technical rationale and references.
-- Example command and manifest fragment.
-- Known limitations.
-
-## 6. Review checklist
+## 8. Review checklist
 
 - [ ] No shell command construction.
 - [ ] No automatic document opening.
@@ -218,7 +200,7 @@ Each module needs:
 - [ ] Object references are valid.
 - [ ] Stream lengths are derived from payloads.
 - [ ] Output path is explicit and overwrite-safe.
-- [ ] Validation result is recorded.
-- [ ] Artifact hash is recorded.
+- [ ] Structural and feature validation pass.
+- [ ] Artifact hash is reproducible.
 - [ ] Tests cover success and failure paths.
-- [ ] Documentation matches actual behaviour.
+- [ ] Documentation matches actual behavior.

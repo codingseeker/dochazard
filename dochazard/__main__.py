@@ -1,5 +1,3 @@
-"""Allow ``python -m dochazard`` to behave like the ``dochazard`` executable."""
-
 from __future__ import annotations
 
 from dochazard.cli import app

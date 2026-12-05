@@ -1,14 +1,9 @@
-"""Serialization of PDF objects to bytes.
-
-All serialization is deterministic: given the same object graph, the same
-bytes are produced.  Serialization does not perform compression or any other
-transformation.
-"""
-
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from dochazard.core.objects import (
     IndirectObject,
@@ -25,12 +20,18 @@ from dochazard.core.objects import (
 )
 
 __all__ = [
+    "SerializationOptions",
     "encode_hex_string",
     "encode_literal_string",
     "encode_name",
     "serialize_indirect_object",
     "serialize_object",
 ]
+
+NameEncoding = Literal["canonical", "hex"]
+StringEncoding = Literal["auto", "literal", "hex"]
+DictionaryOrder = Literal["preserve", "sorted", "reverse"]
+Spacing = Literal["compact", "pretty"]
 
 _WHITESPACE = frozenset(b"\x00\t\n\x0c\r ")
 _DELIMITERS = frozenset(b"()<>[]{}/%")
@@ -50,13 +51,28 @@ _STRING_ESCAPES = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class SerializationOptions:
+    name_encoding: NameEncoding = "canonical"
+    string_encoding: StringEncoding = "auto"
+    dictionary_order: DictionaryOrder = "preserve"
+    spacing: Spacing = "compact"
+
+    def __post_init__(self) -> None:
+        if self.name_encoding not in {"canonical", "hex"}:
+            raise ValueError("invalid name_encoding")
+        if self.string_encoding not in {"auto", "literal", "hex"}:
+            raise ValueError("invalid string_encoding")
+        if self.dictionary_order not in {"preserve", "sorted", "reverse"}:
+            raise ValueError("invalid dictionary_order")
+        if self.spacing not in {"compact", "pretty"}:
+            raise ValueError("invalid spacing")
+
+
+_DEFAULT_OPTIONS = SerializationOptions()
+
+
 def encode_name(value: bytes) -> bytes:
-    """Encode a PDF name body (without the leading slash).
-
-    Bytes that are whitespace, delimiters, ``#`` or non-ASCII are written as
-    ``#XX``.  This is the canonical representation used by DocHazard.
-    """
-
     encoded = bytearray()
     for byte in value:
         if byte in _NAME_SAFE:
@@ -67,9 +83,15 @@ def encode_name(value: bytes) -> bytes:
     return bytes(encoded)
 
 
-def encode_literal_string(data: bytes) -> bytes:
-    """Encode bytes as a PDF literal string, including the parentheses."""
+def _encode_name_hex(value: bytes) -> bytes:
+    encoded = bytearray()
+    for byte in value:
+        encoded.extend(b"#")
+        encoded.extend(f"{byte:02X}".encode("ascii"))
+    return bytes(encoded)
 
+
+def encode_literal_string(data: bytes) -> bytes:
     encoded = bytearray(b"(")
     for byte in data:
         escape = _STRING_ESCAPES.get(byte)
@@ -84,8 +106,6 @@ def encode_literal_string(data: bytes) -> bytes:
 
 
 def encode_hex_string(data: bytes) -> bytes:
-    """Encode bytes as a PDF hexadecimal string."""
-
     return b"<" + data.hex().upper().encode("ascii") + b">"
 
 
@@ -96,9 +116,6 @@ def _format_number(value: int | float) -> bytes:
     if not math.isfinite(value):
         raise ValueError("PDF numbers must be finite")
 
-    # ``repr`` already gives the shortest round-trippable representation on
-    # current CPython, but may use exponent notation.  Decimal expands it into
-    # ordinary fixed-point notation, which PDF requires.
     decimal = Decimal(repr(value))
     text = format(decimal, "f")
     if "." in text:
@@ -108,8 +125,37 @@ def _format_number(value: int | float) -> bytes:
     return text.encode("ascii")
 
 
-def serialize_object(obj: PdfObject) -> bytes:
-    """Serialize one PDF object (without an indirect object wrapper)."""
+def _dictionary_keys(obj: PdfDictionary, options: SerializationOptions) -> list[bytes]:
+    keys = list(obj.entries)
+    if options.dictionary_order == "sorted":
+        keys.sort()
+    elif options.dictionary_order == "reverse":
+        keys.reverse()
+    return keys
+
+
+def _serialize_name(value: bytes, options: SerializationOptions) -> bytes:
+    if options.name_encoding == "hex":
+        return b"/" + _encode_name_hex(value)
+    return b"/" + encode_name(value)
+
+
+def _serialize_string(obj: PdfString, options: SerializationOptions) -> bytes:
+    if options.string_encoding == "hex":
+        return encode_hex_string(obj.data)
+    if options.string_encoding == "literal":
+        return encode_literal_string(obj.data)
+    if obj.hexadecimal:
+        return encode_hex_string(obj.data)
+    return encode_literal_string(obj.data)
+
+
+def serialize_object(
+    obj: PdfObject,
+    options: SerializationOptions | None = None,
+) -> bytes:
+    if options is None:
+        options = _DEFAULT_OPTIONS
 
     if isinstance(obj, PdfNull):
         return b"null"
@@ -118,33 +164,46 @@ def serialize_object(obj: PdfObject) -> bytes:
     if isinstance(obj, PdfNumber):
         return _format_number(obj.value)
     if isinstance(obj, PdfString):
-        if obj.hexadecimal:
-            return encode_hex_string(obj.data)
-        return encode_literal_string(obj.data)
+        return _serialize_string(obj, options)
     if isinstance(obj, PdfName):
-        return b"/" + encode_name(obj.value)
+        return _serialize_name(obj.value, options)
     if isinstance(obj, PdfReference):
         return f"{obj.object_number} {obj.generation} R".encode("ascii")
     if isinstance(obj, PdfArray):
-        return b"[" + b" ".join(serialize_object(item) for item in obj.items) + b"]"
+        if not obj.items:
+            return b"[]"
+        if options.spacing == "pretty":
+            body = b"\n".join(b"  " + serialize_object(item, options) for item in obj.items)
+            return b"[\n" + body + b"\n]"
+        return b"[" + b" ".join(serialize_object(item, options) for item in obj.items) + b"]"
     if isinstance(obj, PdfDictionary):
         if not obj.entries:
             return b"<<>>"
+        if options.spacing == "pretty":
+            body = b"\n".join(
+                b"  "
+                + _serialize_name(key, options)
+                + b" "
+                + serialize_object(obj.entries[key], options)
+                for key in _dictionary_keys(obj, options)
+            )
+            return b"<<\n" + body + b"\n>>"
         body = b" ".join(
-            b"/" + encode_name(key) + b" " + serialize_object(value)
-            for key, value in obj.entries.items()
+            _serialize_name(key, options) + b" " + serialize_object(obj.entries[key], options)
+            for key in _dictionary_keys(obj, options)
         )
         return b"<<" + body + b">>"
     if isinstance(obj, PdfStream):
         dictionary = obj.dictionary.copy()
         dictionary[b"Length"] = PdfNumber(len(obj.data))
-        return serialize_object(dictionary) + b"\nstream\n" + obj.data + b"\nendstream"
+        return serialize_object(dictionary, options) + b"\nstream\n" + obj.data + b"\nendstream"
 
     raise TypeError(f"cannot serialize {type(obj).__name__}")
 
 
-def serialize_indirect_object(obj: IndirectObject) -> bytes:
-    """Serialize an indirect object, including its wrapper and trailing newline."""
-
+def serialize_indirect_object(
+    obj: IndirectObject,
+    options: SerializationOptions | None = None,
+) -> bytes:
     header = f"{obj.object_number} {obj.generation} obj\n".encode("ascii")
-    return header + serialize_object(obj.value) + b"\nendobj\n"
+    return header + serialize_object(obj.value, options) + b"\nendobj\n"

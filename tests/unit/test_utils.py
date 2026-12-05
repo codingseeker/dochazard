@@ -1,5 +1,3 @@
-"""Tests for hashing and identifiers."""
-
 from __future__ import annotations
 
 import hashlib
@@ -57,6 +55,6 @@ def test_identifier_rejects_bad_input() -> None:
     with pytest.raises(ValueError):
         stable_digest(-1)
     with pytest.raises(TypeError):
-        stable_digest(1, 2)  # type: ignore[arg-type]
+        stable_digest(1, 2)
     with pytest.raises(ValueError):
         safe_slug("x", max_length=0)

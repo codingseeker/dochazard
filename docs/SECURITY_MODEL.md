@@ -55,16 +55,35 @@ DocHazard deliberately does not implement:
 These exclusions apply to generated payloads as well as to the framework. A
 future module must not reintroduce them through a back door.
 
-## 4. Version 0.1 behaviour
+## 4. Version 0.3 behaviour
 
 ### Generation
 
 - Generation is local and deterministic.
 - No network client is imported or invoked.
 - No generated document is opened, rendered or executed.
-- The only output is a PDF file written to the configured path.
 - The foundation document contains text, font, page-tree and metadata objects.
-  It contains no JavaScript, actions, attachments or external references.
+- Module artifacts add the feature named by their manifest: actions,
+  annotations, JavaScript markers, forms, embedded files or XMP metadata.
+- External-facing modules default to reserved `.invalid` hosts. A different
+  target is only embedded when the operator supplies `--external-target`.
+- Generation records module metadata, seed, SHA-256 and validation evidence in
+  command output.
+
+### Transformation
+
+- Transformation loads bytes with a classic-xref parser and serializes them
+  again without opening the document.
+- No transformation resolves a URI, fetches a resource, executes JavaScript or
+  invokes a PDF reader.
+- Document-phase transforms change serialization options, ordering or object
+  numbers. Byte-phase transforms operate on serialized bytes.
+- Seeded transforms use a local `random.Random` instance.
+- The output is structurally validated by default and classified as
+  `verified-valid`, `verified-invalid`, `validity-mismatch` or
+  `validation-skipped`.
+- Level 4 and the malformed transformations deliberately produce structurally
+  invalid output. This is labelled, not hidden.
 
 ### Validation
 
@@ -77,55 +96,68 @@ future module must not reintroduce them through a back door.
 ### Doctor
 
 - `doctor` checks the Python version, package, output path writability,
-  configuration and presence of optional tools.
+  configuration, module count, transformation count and presence of optional
+  tools.
 - Optional tool detection uses `shutil.which`, which searches `PATH` but does
   not execute the tools.
 
 ### Subprocesses
 
-- Runtime code in 0.1 does not invoke external subprocesses.
+- Runtime code in 0.3 does not invoke external subprocesses.
 - The optional integration test invokes `pdfinfo` with an argument list only
   when the executable is present. It is a development test, not a runtime
   capability.
 
 ### Network
 
-- Runtime code in 0.1 contains no network operations.
+- Runtime code in 0.3 contains no network operations.
 - `network_enabled` is recorded in configuration for future phases, but it does
   not enable network code because none exists.
-- The test suite does not perform network requests.
+- External targets are inert strings in the document. No request is made during
+  generation or transformation.
+- The test suite does not perform network requests and monkeypatches socket and
+  subprocess entry points to fail during module generation.
 
 ## 5. Safety properties and evidence
 
-| Property | 0.1 evidence |
+| Property | 0.3 evidence |
 |---|---|
-| No network requests during generation | No network imports/code in `dochazard`; generation tests run offline |
+| No network requests during generation or transformation | No network imports or code in `dochazard`; safety test monkeypatches sockets and subprocesses |
 | Generated documents are not opened | Code writes bytes only; no renderer or opener is called |
 | No shell interpolation | No runtime subprocess calls; no `shell=True` anywhere |
 | Overwrite protection | `write_bytes` refuses existing files unless `force=True`; tested |
 | Output size limits | `max_artifact_bytes` enforced before write/read; tested |
-| Deterministic output | Same `DocumentSpec` produces identical bytes; property test |
+| Deterministic output | Same `DocumentSpec` or module and seed produce identical bytes; property and regression tests |
+| Transformation determinism | Same input, selection and seed produce identical bytes; tested per transformation |
 | Reference integrity | Validator resolves all references; invalid-reference test |
 | Stream length integrity | Serializer derives length; parser rejects wrong framing; tested |
 | Path handling | Explicit path resolution, directory creation and directory rejection; tested |
-| Callback logging excludes content | Not applicable in 0.1 (no callback subsystem) |
-| Network-disabled mode is genuinely disabled | No network code exists in 0.1 |
+| External targets use reserved defaults | `.invalid` hosts; tested |
+| Module features are present | Per-module feature validators; all 40 modules tested |
+| Malformed features remain structural PDFs | Four classified modules validate structurally and by feature |
+| Invalid transformations are labelled | Malformed transforms produce `verified-invalid`; tested |
+| Callback logging excludes content | Not applicable in 0.3 (no callback subsystem) |
+| Network-disabled mode is genuinely disabled | No network code exists in 0.3; safety test blocks sockets |
 
 ## 6. Generated artifacts
 
-Even in 0.1, treat generated artifacts as test data:
+Treat generated artifacts as test data:
 
 - Store them in a dedicated output directory.
 - Do not distribute them as benign documents.
 - Record their SHA-256 before and after transfer.
 - Do not open them in a privileged environment without a controlled test plan.
 - Do not assume that a valid structural result means the content is harmless.
+- Treat malformed transformation output as intentionally invalid and process it
+  only in isolation.
 
-Later phases will add active features (URIs, JavaScript markers, attachments
-and callback references). Those artifacts will require stronger handling and
-explicit target scoping.
+Version 0.3 artifacts can contain active features: URIs, Launch actions,
+JavaScript markers, form actions, attachments and XMP metadata. These require
+explicit target scoping and stronger handling than the foundation document.
+No artifact opens, contacts or executes anything by itself; a reader or
+processor decides what to do when the document is used.
 
-## 7. Callback subsystem requirements (planned)
+## 7. Callback subsystem requirements (planned for 0.4)
 
 When implemented, the callback subsystem must:
 

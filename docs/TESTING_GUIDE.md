@@ -21,14 +21,15 @@ pytest -m integration
 pytest -m property
 ```
 
-At the 0.1.0 foundation milestone the suite contains 175 tests, all passing.
+At the 0.3.0 milestone the suite contains 347 tests, all passing. The count
+grows as modules and transformations are added.
 
 ## Quality gates
 
 ```bash
 ruff check .
 ruff format --check .
-mypy dochazard
+mypy
 pytest
 ```
 
@@ -45,26 +46,34 @@ make check
 
 ```
 tests/
-├── conftest.py                     shared PDF fixtures
+├── conftest.py                          shared PDF fixtures
 ├── unit/
-│   ├── test_objects.py             object model
-│   ├── test_serializer.py          escaping, numbers, streams, references
-│   ├── test_parser.py              parser and round-trips
-│   ├── test_document.py            offsets, xref, trailer, writes
-│   ├── test_validation.py          structural failures and warnings
-│   ├── test_generation.py          foundation generator
-│   ├── test_streams.py             content streams
-│   ├── test_filesystem.py          atomic writes and discovery
-│   ├── test_utils.py               hashing and identifiers
-│   ├── test_config.py              TOML and environment handling
-│   └── test_logging.py             text/JSON logging
+│   ├── test_objects.py                  object model
+│   ├── test_serializer.py               escaping, numbers, streams, references
+│   ├── test_parser.py                   parser and round-trips
+│   ├── test_document.py                 offsets, xref, trailer, writes
+│   ├── test_loader.py                   classic-xref loading and rejection paths
+│   ├── test_validation.py               structural failures and warnings
+│   ├── test_generation.py               foundation generator
+│   ├── test_streams.py                  content streams
+│   ├── test_filesystem.py               atomic writes and discovery
+│   ├── test_utils.py                    hashing and identifiers
+│   ├── test_config.py                   TOML and environment handling
+│   ├── test_logging.py                  text/JSON logging
+│   ├── test_modules.py                  registry, metadata, safety, 40 modules
+│   └── test_transformations.py          registry, 19 transforms, levels
 ├── integration/
-│   ├── test_cli.py                 end-to-end CLI commands
-│   └── test_generation_pipeline.py generation + validation + optional pdfinfo
+│   ├── test_cli.py                      foundation CLI commands
+│   ├── test_generation_pipeline.py      generation + validation + optional pdfinfo
+│   └── test_modules_transformations_cli.py
+│                                        modules, module generation, transform CLI
 ├── property/
-│   └── test_properties.py          Hypothesis round-trips and determinism
+│   ├── test_properties.py               serialization round-trips and determinism
+│   └── test_transformation_properties.py
+│                                        seeded pipeline validity and encodings
 └── regression/
-    └── test_foundation.py          pinned 0.1 contract
+    ├── test_foundation.py               pinned 0.1 contract
+    └── test_v02_v03_contracts.py        pinned module/transformation IDs and levels
 ```
 
 ## What each layer covers
@@ -72,14 +81,25 @@ tests/
 ### Unit
 
 - Serialization stability and escaping.
+- Serialization options: hex names, literal/hex strings, dictionary ordering
+  and pretty spacing.
 - Object reference representation.
 - Stream length derivation.
 - Xref construction and parsing.
 - Trailer shape.
 - Parser strictness.
+- Classic-xref loading and rejection of unsupported PDFs.
 - Validation error and warning paths.
 - Configuration and logging.
-- Safe filesystem behaviour.
+- Safe filesystem behavior.
+- Module registry, metadata completeness and selection rules.
+- Every module artifact: structural validity, feature validation, module
+  marker, distinctness, determinism and seed sensitivity.
+- Malformed-feature module classification.
+- No network or subprocess activity during generation.
+- Transformation registry, manifests, reproducibility, validity classification
+  and level pipelines.
+- Encoding, whitespace, ordering, renumbering and Flate round-trips.
 
 ### Integration
 
@@ -90,6 +110,11 @@ tests/
 - JSON output contracts.
 - Deterministic artifact hashes.
 - Optional external `pdfinfo` acceptance.
+- `modules list/info/categories`.
+- Module-aware `generate` with `--module`, `--category`, `--all`, `--exclude`
+  and `--list`.
+- `transform --list`, level pipelines, explicit transforms, `--no-validate`,
+  invalid selection, unloadable input and overwrite refusal.
 
 ### Property-based
 
@@ -98,19 +123,21 @@ Hypothesis generates:
 - Arbitrary bytes for literal strings and stream payloads.
 - Arbitrary byte sequences for PDF names.
 - Large integers.
-- Random seeds, titles and body text for determinism checks.
+- Random seeds and levels for pipeline validity and determinism.
 
-Properties assert that serialization round-trips and that generation is
-reproducible.
+Properties assert that serialization and encoding round-trip, that safe
+pipeline levels remain valid, and that the same seed produces identical output.
 
 ### Regression
 
-The regression suite pins the 0.1 contract:
+The regression suite pins:
 
-- Header and EOF framing.
-- Classic xref object set.
-- Seed metadata.
-- Structural validity.
+- The 0.1 foundation contract: header and EOF framing, classic xref object set,
+  seed metadata and structural validity.
+- The complete set of 40 module IDs in sorted order.
+- The complete set of 19 transformation IDs in registry order.
+- Level pipeline membership for levels 0-4.
+- The validity classification of every transformation.
 
 Add a regression test for every bug discovered.
 
@@ -122,15 +149,20 @@ The suite includes checks that support the security model:
 - Validation rejects invalid references and stream lengths.
 - Existing files are not overwritten without `--force`.
 - Output size limits are enforced.
-- The runtime package contains no network or subprocess execution code.
-- Callback logging is not applicable in 0.1; it becomes a required test area in
+- Generation performs no socket or subprocess activity; the test monkeypatches
+  `socket` and `subprocess` entry points to fail.
+- External-facing modules default to the reserved `.invalid` domain.
+- Malformed transformations are classified as expected-invalid rather than
+  reported as successful valid output.
+- Callback logging is not applicable in 0.3; it becomes a required test area in
   phase 0.4.
 
 ## Optional external tools
 
 `test_optional_pdfinfo_accepts_document` skips when `pdfinfo` is absent. When
 present, it invokes `pdfinfo` with an argument list, a 10-second timeout and
-captured output. It never uses a shell.
+captured output. It never uses a shell. A manual smoke test can additionally
+run `pdfinfo` and `pdftotext` over a generated module directory.
 
 ## Adding tests
 
@@ -141,6 +173,8 @@ captured output. It never uses a shell.
 5. Add a regression test for every fixed bug.
 6. Prefer explicit byte-level assertions for serialization and xref tests.
 7. Do not use real external callback services in the automated suite.
+8. Update the pinned module or transformation lists when intentionally adding
+   or removing registry entries.
 
 ## Interpreting validation results
 
@@ -148,5 +182,7 @@ captured output. It never uses a shell.
 - Warnings do not necessarily make a file invalid.
 - A valid document is not automatically safe.
 - A parser discrepancy is not automatically a vulnerability.
+- `verified-invalid` means validation failed exactly as declared; it is a
+  successful test outcome for a malformed transform.
 
 See `SECURITY_MODEL.md` for the evidence vocabulary.

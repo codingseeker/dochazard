@@ -1,5 +1,3 @@
-"""Tests for configuration loading."""
-
 from __future__ import annotations
 
 from pathlib import Path

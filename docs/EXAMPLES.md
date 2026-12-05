@@ -1,7 +1,7 @@
 # Examples
 
-All examples in the first section work in DocHazard 0.1.0. The final section
-shows planned interfaces and is explicitly not implemented yet.
+All commands in sections 1-7 work in DocHazard 0.3.0. Section 8 lists later
+interfaces that are not implemented yet.
 
 ## 1. Environment check
 
@@ -9,9 +9,11 @@ shows planned interfaces and is explicitly not implemented yet.
 $ dochazard doctor
 DocHazard environment check
 [OK] python (required): 3.14.8
-[OK] package (required): dochazard 0.1.0
+[OK] package (required): dochazard 0.3.0
 [OK] output_directory (required): artifacts can be created under .
 [OK] configuration (required): no configuration file found
+[OK] modules (required): 40 registered test modules
+[OK] transformations (required): 19 registered transformations
 [WARN] tool:qpdf (optional): not installed
 [OK] tool:pdfinfo (optional): /usr/bin/pdfinfo
 [OK] tool:pdftotext (optional): /usr/bin/pdftotext
@@ -93,7 +95,203 @@ dochazard generate --output ./artifacts --json
 
 The exact size and hash depend on the title, text and seed.
 
-## 3. Validate
+## 3. Inspect the module library
+
+```bash
+dochazard modules list
+dochazard modules list --category actions
+dochazard modules categories
+```
+
+Inspect one module in text or JSON form:
+
+```bash
+dochazard modules info PDF-ACTION-001
+dochazard modules info PDF-JS-001 --json
+```
+
+```json
+{
+  "id": "PDF-ACTION-001",
+  "name": "URI action",
+  "description": "A link annotation carries a URI action.",
+  "category": "actions",
+  "target_feature": "annotation /A /S /URI",
+  "expected_document_behavior": "The PDF contains a link annotation with a URI action.",
+  "expected_security_behavior": "A reader may offer to open the configured URI.",
+  "safety_classification": "controlled",
+  "external_interaction": "optional",
+  "required_configuration": [],
+  "references": ["ISO 32000-2:2020 12.6.4.7"],
+  "tags": ["action", "uri"],
+  "version": "0.3.0",
+  "expected_structurally_valid": true,
+  "notes": []
+}
+```
+
+## 4. Generate module artifacts
+
+Generate one module:
+
+```bash
+dochazard generate --module PDF-ACTION-001 --output ./artifacts
+```
+
+Generate several modules into a directory:
+
+```bash
+dochazard generate \
+  --module PDF-ACTION-001,PDF-ACTION-002 \
+  --output ./artifacts/modules
+```
+
+Generate a category, excluding one module:
+
+```bash
+dochazard generate \
+  --category javascript \
+  --exclude PDF-JS-008 \
+  --output ./artifacts/javascript
+```
+
+Generate every module and list the selection without writing files:
+
+```bash
+dochazard generate --all --output ./artifacts/all
+dochazard generate --list
+```
+
+Machine-readable result for one module:
+
+```json
+{
+  "status": "generated",
+  "module": "PDF-ACTION-001",
+  "module_name": "URI action",
+  "category": "actions",
+  "path": "artifacts/pdf-action-001.pdf",
+  "sha256": "<hash>",
+  "size": 1378,
+  "seed": 0,
+  "expected_structurally_valid": true,
+  "validation": {
+    "module": "PDF-ACTION-001",
+    "valid": true,
+    "structural": {},
+    "checks": [],
+    "errors": []
+  }
+}
+```
+
+Multiple modules produce a summary object with an `artifacts` list. Module
+artifacts are named from their IDs, for example `pdf-action-001.pdf`.
+
+External targets default to the reserved `.invalid` domain. Supply an explicit
+target only for an authorized environment:
+
+```bash
+dochazard generate \
+  --module PDF-ACTION-001 \
+  --external-target https://callback.example.test/action-1 \
+  --output ./artifacts
+```
+
+No request is made during generation.
+
+## 5. Transform a PDF
+
+List transformations:
+
+```bash
+dochazard transform --list
+```
+
+```text
+0  identity                      Identity / reserialization [input-dependent]
+1  name-encoding-hex             Hexadecimal name encoding [valid]
+1  string-encoding-hex           Hexadecimal string encoding [valid]
+1  string-encoding-literal       Literal string encoding [valid]
+1  whitespace-pretty             Pretty whitespace [valid]
+...
+4  malformed-stream-length      Malformed stream length [invalid]
+```
+
+Apply a level pipeline:
+
+```bash
+dochazard transform ./artifacts/minimal.pdf --level 2 --output ./artifacts/level2.pdf
+```
+
+Apply specific transformations:
+
+```bash
+dochazard transform ./artifacts/minimal.pdf \
+  --transform name-encoding-hex \
+  --transform whitespace-pretty \
+  --output ./artifacts/encoded.pdf
+```
+
+Inspect the result:
+
+```text
+transformed: artifacts/level2.pdf
+sha256:      <hash>
+size:        <byte count> bytes
+transforms:  renumber-objects, dictionary-order, name-encoding-hex, string-encoding-hex, whitespace-pretty, object-order
+validity:    verified-valid (expected valid)
+validation:  valid
+```
+
+JSON output:
+
+```json
+{
+  "status": "ok",
+  "input": "artifacts/minimal.pdf",
+  "path": "artifacts/level2.pdf",
+  "sha256": "<hash>",
+  "input_sha256": "<hash>",
+  "size": 2371,
+  "seed": 0,
+  "level": 2,
+  "transformations": [
+    "renumber-objects",
+    "dictionary-order",
+    "name-encoding-hex",
+    "string-encoding-hex",
+    "whitespace-pretty",
+    "object-order"
+  ],
+  "expected_validity": "valid",
+  "validity_status": "verified-valid",
+  "semantic_equivalence_expected": true,
+  "validation": {
+    "valid": true,
+    "error_count": 0,
+    "warning_count": 0
+  },
+  "notes": []
+}
+```
+
+Level 4 deliberately produces a malformed document:
+
+```bash
+dochazard transform ./artifacts/minimal.pdf --level 4 --output ./artifacts/broken.pdf
+```
+
+```text
+validity:    verified-invalid (expected invalid)
+validation:  invalid
+```
+
+The command exits 0 because the invalid result is the declared outcome. Use
+`--no-validate` only when validation is deliberately deferred; the result is
+classified as `validation-skipped`.
+
+## 6. Validate
 
 ```bash
 dochazard validate ./artifacts/minimal.pdf
@@ -125,7 +323,7 @@ Directory validation:
 dochazard validate ./artifacts --json
 ```
 
-## 4. Configuration
+## 7. Configuration and logging
 
 `dochazard.toml`:
 
@@ -163,42 +361,25 @@ Environment override:
 DOCHAZARD_SEED=99 dochazard generate --json
 ```
 
-## 5. Logging
+JSON logs remain on stderr:
 
 ```bash
 dochazard --verbose --log-format json doctor
 ```
 
-Each log line is a JSON object on stderr. Command output remains on stdout.
+## 8. Planned interfaces (not implemented in 0.3)
 
-## 6. Planned interfaces (not implemented in 0.1)
+The following commands are **not available** yet. They document the intended
+direction for later phases.
 
-The following commands appear in the target specification but are **not
-available** yet. They are shown to document the intended direction.
-
-### Module library (0.2, planned)
-
-```bash
-dochazard modules list
-dochazard modules list --category actions
-dochazard modules info PDF-ACTION-001
-dochazard generate --module PDF-ACTION-001
-```
-
-### Transformations (0.3, planned)
-
-```bash
-dochazard transform input.pdf --level 2 --output transformed.pdf
-```
-
-### Callback receiver (0.4, planned)
+### Callback receiver (0.4)
 
 ```bash
 dochazard callback start --host 127.0.0.1 --port 8080
 dochazard callback events
 ```
 
-### Campaigns (0.5, planned)
+### Campaigns (0.5)
 
 ```yaml
 campaign:
@@ -206,7 +387,6 @@ campaign:
   seed: 4812
   modules:
     - PDF-ACTION-001
-    - PDF-SSRF-001
     - PDF-FORM-001
   transforms:
     level: 2
@@ -223,7 +403,7 @@ dochazard campaign run campaign.yaml
 dochazard campaign report
 ```
 
-### Reports (0.6, planned)
+### Reports (0.6)
 
 ```bash
 dochazard report --format json

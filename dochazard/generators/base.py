@@ -1,9 +1,3 @@
-"""Foundation PDF generators.
-
-Version 0.1 ships one generator: a deterministic, valid one-page document used
-by the CLI and the test suite.  Security test modules arrive in later phases.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,10 +18,8 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class DocumentSpec:
-    """Inputs for the foundation document generator."""
-
     title: str = "DocHazard Minimal PDF"
-    text: str = "DocHazard 0.1 foundation: a valid, deterministic PDF."
+    text: str = "DocHazard foundation: a valid, deterministic PDF."
     author: str = "DocHazard"
     subject: str = "PDF security testing foundation"
     seed: int = 0
@@ -42,7 +34,6 @@ class DocumentSpec:
 
 
 def build_minimal_document(spec: DocumentSpec | None = None) -> PdfDocument:
-    """Construct a valid one-page PDF document."""
 
     spec = spec or DocumentSpec()
 
@@ -108,8 +99,6 @@ def build_minimal_document(spec: DocumentSpec | None = None) -> PdfDocument:
     )
     info_ref = document.add_object(info)
 
-    # The page's parent is set after the tree object exists, without changing
-    # the reference or introducing a forward-reference problem for readers.
     page[b"Parent"] = pages_ref
 
     document.set_root(catalog_ref)
@@ -118,7 +107,6 @@ def build_minimal_document(spec: DocumentSpec | None = None) -> PdfDocument:
 
 
 def generate_minimal_pdf(spec: DocumentSpec | None = None) -> bytes:
-    """Generate the foundation PDF as bytes."""
 
     return build_minimal_document(spec).to_bytes()
 
@@ -130,6 +118,5 @@ def write_minimal_pdf(
     force: bool = False,
     max_bytes: int | None = None,
 ) -> Path:
-    """Generate and write the foundation PDF."""
 
     return build_minimal_document(spec).write(path, force=force, max_bytes=max_bytes)

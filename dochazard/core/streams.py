@@ -1,5 +1,3 @@
-"""Stream construction helpers."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -15,7 +13,6 @@ def stream_from_bytes(
     *,
     entries: Mapping[str | bytes, object] | None = None,
 ) -> PdfStream:
-    """Create a stream from raw bytes without applying filters."""
 
     dictionary = PdfDictionary()
     for key, value in (entries or {}).items():
@@ -32,11 +29,6 @@ def text_content_stream(
     x: int = 72,
     y: int = 720,
 ) -> PdfStream:
-    """Build a simple text content stream using a Type 1 font.
-
-    Each line is serialized as a PDF literal string, so parentheses,
-    backslashes and non-ASCII bytes are escaped correctly.
-    """
 
     if not lines:
         lines = [""]

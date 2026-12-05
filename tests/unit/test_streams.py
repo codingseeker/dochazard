@@ -1,5 +1,3 @@
-"""Tests for stream construction helpers."""
-
 from __future__ import annotations
 
 import pytest

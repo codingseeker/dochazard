@@ -1,23 +1,25 @@
 # Architecture
 
-This document describes the implemented architecture of DocHazard 0.1.0.
-Planned components are explicitly marked as future work.
+This document describes the implemented architecture of DocHazard 0.3.0.
+Components from later phases are explicitly marked as future work.
 
 ## 1. Design goals
 
 1. **Explicit PDF representation.** Complex structures are built from typed
    objects, not concatenated strings.
-2. **Deterministic output.** The same inputs produce the same bytes.
-3. **Separate generation from execution.** Generating a test document never
-   opens it and never contacts a remote endpoint.
+2. **Deterministic output.** The same inputs, seed and options produce the same
+   bytes.
+3. **Separate generation from execution.** Generating or transforming a test
+   document never opens it, runs a subprocess or contacts a remote endpoint.
 4. **Evidence over claims.** Validation reports structural facts and warnings;
    it does not label a document as safe or vulnerable.
 5. **Small dependency surface.** Core PDF functionality uses the Python
    standard library. Typer is the only runtime dependency.
-6. **Future modularity.** The object model, serializer and validator are
-   reusable by later module, transformation, callback and campaign layers.
+6. **Declarative extension.** Modules and transformations declare metadata,
+   expected behavior and validation requirements, and are loaded by category or
+   registry rather than hand-maintained lists.
 
-## 2. Package map (implemented)
+## 2. Package map
 
 ```
 dochazard/
@@ -27,16 +29,39 @@ dochazard/
 ├── config.py            TOML/environment configuration
 ├── core/
 │   ├── objects.py       PDF value objects and Python conversion
-│   ├── serializer.py    deterministic object serialization
+│   ├── serializer.py    deterministic serialization and options
 │   ├── parser.py        strict parser for validation and tests
 │   ├── xref.py          classic xref construction/parsing
 │   ├── trailer.py       trailer dictionary construction
 │   ├── document.py      indirect object table and full-file assembly
+│   ├── loader.py        classic-xref loader for transformations
 │   ├── references.py    reference walking and resolution checks
 │   ├── streams.py       stream and text-content helpers
 │   └── validation.py    structural validation result model
 ├── generators/
-│   └── base.py          foundation document generator
+│   ├── base.py          foundation document generator
+│   ├── builder.py       shared module document assembly
+│   └── helpers.py       action, annotation and appearance helpers
+├── modules/
+│   ├── manifest.py      module metadata, checks and context
+│   ├── registry.py      registry, filtering, selection and exclusion
+│   ├── validation.py    structural plus feature validation
+│   ├── checks.py        reusable feature-check helpers
+│   ├── actions/         action modules
+│   ├── annotations/     annotation modules
+│   ├── javascript/      JavaScript modules
+│   ├── forms/           AcroForm and XFA modules
+│   ├── embedded/        embedded-content modules
+│   └── metadata/        XMP and XML modules
+├── transforms/
+│   ├── base.py          transformation contract and state
+│   ├── registry.py      transformation registry and level pipelines
+│   ├── pipeline.py      application, validation and classification
+│   ├── encoding.py      name and string encodings
+│   ├── whitespace.py    whitespace variations
+│   ├── structure.py     dictionary/object ordering and renumbering
+│   ├── compression.py   Flate stream compression
+│   └── malformed.py     controlled malformed transforms
 └── utils/
     ├── filesystem.py    path resolution, atomic writes, PDF discovery
     ├── hashing.py       SHA-256 helpers
@@ -44,10 +69,8 @@ dochazard/
     └── logging.py       text/JSON logger configuration
 ```
 
-Not present in 0.1: `modules/`, `transforms/`, `callback/`, `campaign/`,
-`targets/`, `reporting/`, `payloads/`. Their planned interfaces are described
-in later sections and in `IMPLEMENTATION_PLAN.md`. No placeholder modules are
-shipped.
+Not present in 0.3: `callback/`, `campaign/`, `targets/`, `reporting/` and
+`payloads/`. No placeholder implementations are shipped.
 
 ## 3. Core object model
 
@@ -66,16 +89,16 @@ shipped.
 | `PdfReference` | `n g R` |
 | `IndirectObject` | object number, generation and value |
 
-`to_pdf` is a convenience conversion for Python values. Strings become PDF
-strings, mapping keys become names, sequences become arrays, and unsupported
-types raise `TypeError`.
+`to_pdf` converts Python values. Strings become PDF strings, mapping keys
+become names, sequences become arrays, and unsupported types raise `TypeError`.
 
-Dictionaries preserve insertion order. This is not required by PDF, but it
-makes serialization deterministic and easy to review.
+Dictionaries preserve insertion order by default. `SerializationOptions` can
+sort or reverse keys for transformation work.
 
 `PdfStream` keeps `/Length` synchronized with its payload at construction.
 Serialization recalculates `/Length` from `data`, so a caller cannot produce a
-mismatched length accidentally.
+mismatched length accidentally unless a byte-level transformation deliberately
+changes the stored length.
 
 ## 4. Serialization
 
@@ -86,22 +109,33 @@ mismatched length accidentally.
   non-ASCII bytes.
 - Hexadecimal strings are uppercase.
 - Real numbers are formatted in fixed-point notation, never exponent notation.
-- Streams use the actual payload length and are not compressed in 0.1.
+- Streams use the actual payload length.
 - Indirect objects are framed as `n g obj ... endobj`.
+
+`SerializationOptions` controls:
+
+| Option | Values |
+|---|---|
+| `name_encoding` | `canonical`, `hex` |
+| `string_encoding` | `auto`, `literal`, `hex` |
+| `dictionary_order` | `preserve`, `sorted`, `reverse` |
+| `spacing` | `compact`, `pretty` |
 
 Determinism means:
 
 - No timestamps are embedded by the engine.
-- Dictionary order is the insertion order chosen by the generator.
+- Dictionary order is the insertion order chosen by the generator unless a
+  serialization option changes it.
 - File IDs are derived from the serialized header and body when not supplied.
-- No random values are used by the foundation generator.
+- Transformations use seeded `random.Random` instances, not module-global
+  random state.
 
-## 5. Document assembly and xref
+## 5. Document assembly, loading and xref
 
 `core/document.py` maintains a mapping from object number to `IndirectObject`.
 `to_bytes()` performs two passes:
 
-1. Serialize objects in numeric order and record each byte offset.
+1. Serialize objects in the requested order and record each byte offset.
 2. Build the classic xref table, trailer and `startxref` value.
 
 The file layout is:
@@ -120,8 +154,13 @@ startxref
 %%EOF
 ```
 
-`core/xref.py` can also parse classic xref tables. It does not implement
-cross-reference streams or incremental updates in 0.1.
+`core/loader.py` loads classic-xref PDFs back into a `LoadedPdf` object for
+feature validation and transformations. It rejects encrypted files, incremental
+updates and cross-reference streams. `LoadedPdf.to_document()` reconstructs a
+`PdfDocument` for serialization.
+
+`core/xref.py` parses classic xref tables. Cross-reference streams and
+incremental updates are not implemented.
 
 ## 6. Validation pipeline
 
@@ -147,11 +186,91 @@ offsets and stream framing because those are the properties the serializer is
 responsible for.
 
 Validation is structural only. It does not execute JavaScript, resolve URLs,
-open attachments, or claim exploitability.
+open attachments or claim exploitability.
 
-## 7. Generation
+Module validation adds feature checks:
 
-`generators/base.py` implements `DocumentSpec` and the 0.1 foundation PDF:
+```
+module.build(context)
+  -> validate_pdf_bytes
+  -> load_pdf
+  -> module.validate_features(loaded)
+  -> ModuleValidationResult(structural, checks, valid)
+```
+
+Malformed-feature modules still pass structural validation; their feature
+checks confirm that the intended malformed dictionary is present.
+
+## 7. Module library
+
+`modules/manifest.py` defines:
+
+- `ModuleManifest`: ID, name, description, category, target feature, expected
+  document and security behavior, safety classification, external-interaction
+  level, required configuration, references, tags, version and structural
+  validity expectation.
+- `ModuleContext`: seed, optional external target, optional title/text and
+  string parameters.
+- `ModuleCheck`: a named pass/fail result with error or warning severity.
+- `Module`: generator plus feature validator.
+
+`modules/registry.py` imports the six category packages, registers their
+`MODULES` tuples and supports listing, category filtering, ID selection,
+selection groups, exclusion, required-configuration checks and summaries.
+
+Each category package exposes a `MODULES` tuple. Generators build documents on
+`generators/builder.py`; feature validators use `modules/checks.py` to inspect
+the loaded object graph.
+
+Module validation is evidence-based: a passing check confirms feature
+presence, not exploitability or reader behavior.
+
+## 8. Transformation engine
+
+`transforms/base.py` defines:
+
+- `TransformationManifest`: ID, name, description, level, phase, input
+  requirements, output guarantees, semantic-equivalence expectation, validity
+  expectation, reversibility, validation requirements, determinism marker and
+  tags.
+- `TransformState`: accumulated serialization options, optional object order
+  and notes.
+- `Transformation`: a document-phase or byte-phase callable.
+
+Document-phase transforms mutate the loaded `PdfDocument` or accumulate
+serialization options. Byte-phase transforms operate on the fully serialized
+document.
+
+`transforms/registry.py` registers 19 transformations and defines level
+pipelines:
+
+| Level | Pipeline |
+|---|---|
+| 0 | identity |
+| 1 | hex names, hex strings, pretty whitespace |
+| 2 | renumbering, sorted dictionaries, level 1, seeded object order |
+| 3 | level 2 plus Flate compression |
+| 4 | level 3 plus a malformed stream-length transform |
+
+`transforms/pipeline.py`:
+
+```
+bytes
+  -> load_pdf
+  -> document transforms (object-order transforms moved last)
+  -> one serialization pass with accumulated options
+  -> byte transforms in selection order
+  -> structural validation unless disabled
+  -> expected_validity + observed validity_status
+```
+
+Expected validity is derived from the selected manifests. If any transform
+expects invalid, the pipeline expects invalid. If all expect valid, it expects
+valid. Otherwise it is input-dependent.
+
+## 9. Generation
+
+`generators/base.py` implements `DocumentSpec` and the foundation PDF:
 
 - One page, US Letter media box.
 - Helvetica Type 1 font.
@@ -160,10 +279,12 @@ open attachments, or claim exploitability.
 - Deterministic title/body/author/subject and seed metadata.
 - Derived file identifier.
 
-Later versions will add a module registry and security test generators on top
-of the same object model.
+`generators/builder.py` builds module documents with a catalog, page tree, page,
+font and info dictionary. Modules add annotations, actions, form fields, name
+trees, embedded files, metadata streams and malformed features on top of that
+assembly.
 
-## 8. CLI flow
+## 10. CLI flow
 
 ```
 process start
@@ -171,10 +292,12 @@ process start
   -> load_config() + environment overrides
   -> configure_logging()
   -> command
-       doctor   : environment and optional tool checks
-       generate : DocumentSpec -> bytes -> validate -> write
-       validate : discover PDFs -> validate each -> exit status
-       config   : show resolved configuration/path
+       doctor    : environment, module/transformation counts, optional tools
+       modules   : list/info/categories
+       generate  : foundation or module artifact -> validate -> write
+       transform : load -> pipeline -> validate/classify -> write
+       validate  : discover PDFs -> validate each -> exit status
+       config    : show resolved configuration/path
 ```
 
 Exit codes:
@@ -182,15 +305,15 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | operational failure (invalid document, I/O, refusal to overwrite) |
+| 1 | operational failure (invalid document, I/O, refusal to overwrite, validity mismatch) |
 | 2 | usage or configuration error |
 
 `generate` validates before writing by default. If validation fails, no artifact
-is created. The check can be skipped with `validate_after_generate = false`, but
-that is not recommended for the foundation generator. `validate` returns 1 if
-any discovered PDF is invalid or unreadable.
+is created. `transform` validates by default and classifies the result; level 4
+normally exits 0 because an invalid result is the declared outcome. `validate`
+returns 1 if any discovered PDF is invalid or unreadable.
 
-## 9. Filesystem and safety
+## 11. Filesystem and safety
 
 `utils/filesystem.py`:
 
@@ -204,7 +327,7 @@ any discovered PDF is invalid or unreadable.
 
 Generated files are not opened, executed, or sent anywhere.
 
-## 10. Configuration and logging
+## 12. Configuration and logging
 
 `config.py` loads `[dochazard]` from TOML, then applies environment overrides.
 Unknown keys are rejected to catch typos. Values are validated in `Config`.
@@ -212,16 +335,10 @@ Unknown keys are rejected to catch typos. Values are validated in `Config`.
 `utils/logging.py` configures the `dochazard` logger tree with a text or JSON
 formatter on stderr. Command output (including JSON reports) stays on stdout.
 
-## 11. Planned component boundaries
+## 13. Future component boundaries
 
 These boundaries are design constraints for later phases:
 
-- **Modules (0.2):** a module receives a `PdfDocument` plus validated
-  parameters and returns metadata plus object additions. Modules do not write
-  files or execute documents.
-- **Transforms (0.3):** a transform accepts PDF bytes or a document, declares
-  whether validity and semantic equivalence are expected, and returns bytes
-  plus a description. Every transform must be validated after application.
 - **Callbacks (0.4):** generation only embeds a configured correlation URL.
   The receiver is a separate process with localhost defaults and minimal event
   logging.
@@ -230,4 +347,4 @@ These boundaries are design constraints for later phases:
 - **Campaigns (0.5):** orchestration isolates failures, records per-test
   results and supports deterministic replay.
 - **Reporting (0.6):** reports are built from recorded evidence, not from
-  expected behaviour or generated filenames.
+  expected behavior or generated filenames.

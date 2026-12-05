@@ -1,5 +1,3 @@
-"""Hashing helpers."""
-
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +7,6 @@ __all__ = ["sha256_bytes", "sha256_file"]
 
 
 def sha256_bytes(data: bytes) -> str:
-    """Return the lowercase SHA-256 hex digest of ``data``."""
 
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("data must be bytes")
@@ -17,7 +14,6 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_file(path: str | Path, *, chunk_size: int = 1024 * 1024) -> str:
-    """Stream a file through SHA-256."""
 
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")

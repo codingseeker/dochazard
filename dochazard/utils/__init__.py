@@ -1,5 +1,3 @@
-"""Utility helpers used across DocHazard."""
-
 from __future__ import annotations
 
 from dochazard.utils.filesystem import (

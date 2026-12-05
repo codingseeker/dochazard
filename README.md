@@ -7,24 +7,24 @@ evaluating PDF security test cases. It is intended for authorized penetration
 tests, lab research, parser-differential studies, and controlled assessments of
 PDF readers and document-processing pipelines.
 
-> **Status: 0.1.0 — Foundation.** This release contains the PDF object model,
-> deterministic serializer, classic cross-reference support, a minimal PDF
-> generator, structural validation, configuration, logging, CLI bootstrap and
-> tests. The security test-case library, transformations, callback receiver,
-> campaigns, processor adapters and reports are planned for later phases and
-> are **not** available yet.
+> **Status: 0.3.0 — Core Test Library and Transformation Engine.** This release
+> includes the v0.1 PDF foundation, 40 registered security test modules across
+> six categories, module inspection and selection, and a transformation engine
+> with deterministic pipelines and post-transformation validation. Callback
+> infrastructure, campaigns, processor adapters and reports are not implemented
+> yet.
 
 ## Authorized use only
 
 Use DocHazard only against systems and documents you own or have explicit
 permission to test. The project deliberately excludes credential theft,
 arbitrary command execution, persistence, stealth and unrestricted data
-extraction. Generated documents are never opened automatically, and version
-0.1 performs no network operations.
+extraction. Generated documents are never opened automatically. Generation and
+transformation perform no network operations and run no subprocesses.
 
 See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
-## What works in 0.1
+## What works in 0.3
 
 - Installable `dochazard` Python package and CLI.
 - Deterministic PDF object model: nulls, booleans, numbers, strings, names,
@@ -35,6 +35,16 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.
 - Structural validation of PDF bytes and files, including xref offsets,
   object headers, references, trailer fields, page-tree basics and stream
   framing.
+- A declarative module registry with automatic category loading, filtering,
+  selection, exclusion, metadata inspection and feature validation.
+- 40 test modules: actions, annotations, JavaScript, forms/XFA, embedded
+  content, and metadata/XML.
+- Validation of module features after generation.
+- 19 registered transformations: encodings, whitespace, dictionary and object
+  ordering, deterministic renumbering, Flate compression and controlled
+  malformed variants.
+- Transformation levels 0-4, deterministic seeds, explicit validity
+  expectations, and validation of the transformed output.
 - TOML configuration plus environment overrides.
 - Text and JSON structured logging.
 - Atomic output writes that refuse to overwrite files unless `--force` is used.
@@ -64,40 +74,67 @@ doctor` but are not required.
 ```bash
 dochazard --version
 dochazard doctor
+dochazard modules list
 dochazard generate --output ./artifacts --seed 42
 dochazard validate ./artifacts/minimal.pdf
 ```
 
-Generate to a specific file:
+Generate a specific security test module:
 
 ```bash
-dochazard generate --output ./artifacts/demo.pdf --title "Demo" --text "Hello"
+dochazard generate --module PDF-ACTION-001 --output ./artifacts
 ```
 
-Validate every PDF in a directory:
+Generate every module in a category, excluding one module:
 
 ```bash
-dochazard validate ./artifacts
+dochazard generate --category javascript \
+  --exclude PDF-JS-008 \
+  --output ./artifacts
+```
+
+Inspect a module:
+
+```bash
+dochazard modules info PDF-JS-001
+dochazard modules info PDF-JS-001 --json
+```
+
+Transform a PDF:
+
+```bash
+dochazard transform ./artifacts/minimal.pdf --level 2 --output ./artifacts/level2.pdf
+```
+
+List available transformations:
+
+```bash
+dochazard transform --list
 ```
 
 Machine-readable output:
 
 ```bash
-dochazard generate --json --output ./artifacts
-dochazard validate ./artifacts --json
+dochazard modules list --json
+dochazard generate --module PDF-FORM-001 --json
+dochazard transform input.pdf --level 3 --json
 ```
 
-## CLI overview (0.1)
+## CLI overview
 
 ```
 dochazard [--config PATH] [--verbose | --quiet] [--log-format text|json] COMMAND
 
 Commands:
-  doctor      Check the local environment and optional external tools.
-  generate    Generate the version 0.1 foundation PDF.
-  validate    Validate PDF structure without opening the document.
-  config show Show the resolved configuration.
-  config path Show the configuration file in use.
+  doctor              Check the local environment and optional external tools.
+  modules list        List modules, optionally filtered by category.
+  modules info        Show module metadata.
+  modules categories  Show categories and counts.
+  generate            Generate the foundation PDF or selected modules.
+  transform           Apply a transformation pipeline to a PDF.
+  validate            Validate PDF structure without opening the document.
+  config show         Show the resolved configuration.
+  config path         Show the configuration file in use.
 ```
 
 Global options must appear before the command:
@@ -105,6 +142,54 @@ Global options must appear before the command:
 ```bash
 dochazard --verbose --log-format json doctor
 ```
+
+## Module library
+
+| Category | Modules | ID prefix | Coverage |
+|---|---:|---|---|
+| Actions | 8 | `PDF-ACTION-` | URI, Launch, Named, GoTo, GoToR, SubmitForm, ImportData and page additional actions |
+| Annotations | 6 | `PDF-ANNOTATION-` | Link, Text, FileAttachment, Widget, appearance streams and malformed rectangles |
+| JavaScript | 8 | `PDF-JS-` | OpenAction, name tree, page, annotation, action chains, hex strings, streams and alternative syntax |
+| Forms/XFA | 6 | `PDF-FORM-` | AcroForm text fields, field actions, SubmitForm, XFA, field/widget associations and malformed fields |
+| Embedded content | 6 | `PDF-EMBED-` | EmbeddedFiles trees, attachments, associated files, MIME and Unicode filename variations and malformed filespecs |
+| Metadata/XML | 6 | `PDF-METADATA-` | XMP streams, namespaces, internal entities, malformed XML, character references and namespace inconsistencies |
+
+Every module declares an ID, name, description, category, target feature,
+expected document and security behavior, safety classification, external
+interaction level, references and a feature validator. Modules using external
+targets default to the reserved `.invalid` domain; an explicit target can be
+supplied with `--external-target`.
+
+The four malformed-feature modules still produce structurally valid PDF files;
+their malformed feature is intentional and is verified by the module validator.
+Malformed transformation variants may produce structurally invalid PDFs and
+are classified as such.
+
+## Transformation levels
+
+| Level | Purpose | Expected validity |
+|---|---|---|
+| 0 | Identity / reserialization | Depends on input |
+| 1 | Safe representation changes: name/string encoding and whitespace | Valid |
+| 2 | Structural variation: renumbering, dictionary and object ordering | Valid |
+| 3 | Level 2 plus Flate stream compression | Valid |
+| 4 | Level 3 plus a controlled malformed byte transform | Invalid |
+
+Every transformation declares its input requirements, output guarantees,
+semantic-equivalence expectation, validity expectation, reversibility and
+validation requirements. `apply_pipeline` serializes the document once, applies
+byte-level transforms afterwards, and validates the final bytes unless
+`--no-validate` is used.
+
+Validity statuses are explicit:
+
+- `verified-valid`: validation passed and the pipeline expected a valid result.
+- `verified-invalid`: validation failed and the pipeline expected an invalid
+  result.
+- `validity-mismatch`: the observed result disagreed with the declaration.
+- `validation-skipped`: validation was disabled.
+
+A transformed document is never described as valid without validation.
 
 ## Configuration
 
@@ -135,28 +220,42 @@ DOCHAZARD_NETWORK
 DOCHAZARD_VALIDATE_AFTER_GENERATE
 ```
 
-In 0.1, `network_enabled` is recorded but no network code exists. Generation is
-local-only regardless of the setting. `validate_after_generate = true` is the
-default; setting it to `false` skips the pre-write structural check and is not
-recommended.
+`network_enabled` is recorded for future phases, but version 0.3 contains no
+network code; generation and transformation are local-only regardless of the
+setting. `validate_after_generate = true` is the default; setting it to `false`
+skips the pre-write structural check and is not recommended.
 
 ## PDF engine
 
 The construction pipeline is:
 
 ```
-DocumentSpec
+DocumentSpec or ModuleContext
     -> PdfDocument (indirect object table)
     -> serializer (objects, streams, escaping)
     -> xref table + trailer
     -> complete PDF bytes
+    -> structural and feature validation
+    -> atomic write
+```
+
+The transformation pipeline is:
+
+```
+input bytes
+    -> load_pdf (classic xref)
+    -> document transformations and serialization options
+    -> one deterministic serialization pass
+    -> byte-level transformations
     -> structural validation
+    -> validity classification
     -> atomic write
 ```
 
 The object model is explicit rather than string-concatenated. Object
 references are checked during validation, stream lengths are derived from the
-actual payload, and serialization is deterministic for the same document.
+actual payload, and serialization is deterministic for the same document and
+options.
 
 ## Validation
 
@@ -171,17 +270,24 @@ the PDF. It reports evidence, not exploitability:
 - Trailer `/Size`, `/Root`, `/Info` and `/ID` shape.
 - Catalog and basic page-tree fields.
 
+Module validation additionally checks that the intended PDF feature exists.
 Warnings are distinguished from errors. A valid file is not a safe file.
 
-## Planned capabilities
+## Current limitations
 
-These are roadmap items, not current features:
+- Classic xref tables only; cross-reference streams, object streams and
+  incremental updates are rejected by the loader.
+- No encryption, signatures or repair of arbitrary malformed input.
+- No callback receiver, campaign engine, processor adapters or reports yet.
+- No per-artifact manifest file; generation JSON records module metadata and
+  validation evidence.
+- Malformed byte transformations intentionally produce invalid PDFs; some
+  readers may still repair them.
+- The tool does not claim that a generated or accepted document is
+  exploitable.
 
-- **0.2:** module registry and a PDF security test-case library covering
-  actions, JavaScript structures, annotations, forms/XFA, metadata, embedded
-  content and malformed structures.
-- **0.3:** transformation engine for encoding, structural variation,
-  compression and deterministic pipelines.
+## Roadmap
+
 - **0.4:** controlled callback infrastructure, SSRF-oriented test cases and
   XML parser tests.
 - **0.5:** campaign engine, processor adapters and bounded subprocess
@@ -190,70 +296,49 @@ These are roadmap items, not current features:
 - **1.0:** complete documentation, stable CLI and module API, security review
   and example campaigns.
 
-The planned CLI shape is documented in
-[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). It is not
-implemented in 0.1.
-
-### Planned interface examples (not available in 0.1)
-
-These examples document the intended direction only. They do not work today.
-
-Module categories and selection:
-
-```text
-dochazard modules list --category actions
-dochazard modules info PDF-ACTION-001
-dochazard generate --module PDF-ACTION-001
-```
-
-Campaign:
-
-```yaml
-campaign:
-  name: local-pdf-parser-assessment
-  seed: 4812
-  modules:
-    - PDF-ACTION-001
-    - PDF-SSRF-001
-    - PDF-FORM-001
-  execution:
-    timeout: 10
-    network: false
-  output:
-    directory: ./results
-```
-
-Reporting:
-
-```text
-dochazard campaign run campaign.yaml
-dochazard report --format json
-dochazard report --format markdown
-```
-
-See [docs/EXAMPLES.md](docs/EXAMPLES.md) for the full planned examples and the
-implemented examples.
-
 ## Project layout
 
 ```
 dochazard/
-  cli.py              CLI commands and exit codes
-  config.py           TOML and environment configuration
+  cli.py                CLI commands and exit codes
+  config.py             TOML and environment configuration
   core/
-    objects.py        PDF value model
-    serializer.py     deterministic object serialization
-    parser.py         strict parser used for validation
-    xref.py           classic xref construction and parsing
-    trailer.py        trailer construction
-    document.py       document assembly
-    validation.py     structural validation
-    references.py     reference walking/checking
-    streams.py        stream/content helpers
-  generators/base.py  foundation PDF generator
-  utils/              filesystem, hashing, identifiers, logging
-docs/                 architecture, security model, audit, plan, guides
-tests/                unit, integration, property, regression
+    objects.py          PDF value model
+    serializer.py       deterministic object serialization
+    parser.py           strict parser used for validation and loading
+    xref.py             classic xref construction and parsing
+    trailer.py          trailer construction
+    document.py         document assembly
+    loader.py           classic-xref PDF loader for transformations
+    validation.py       structural validation
+    references.py       reference walking/checking
+    streams.py          stream/content helpers
+  generators/
+    base.py             foundation PDF generator
+    builder.py          shared module document assembly
+    helpers.py          action, annotation and appearance helpers
+  modules/
+    manifest.py         module metadata and validation contract
+    registry.py         registry, filtering and selection
+    validation.py       structural plus feature validation
+    actions/            action modules
+    annotations/        annotation modules
+    javascript/         JavaScript modules
+    forms/              AcroForm/XFA modules
+    embedded/           embedded-content modules
+    metadata/           XMP/XML modules
+  transforms/
+    base.py             transformation contract
+    registry.py         transformation registry and levels
+    pipeline.py         application, validation and classification
+    encoding.py         name and string encodings
+    whitespace.py       whitespace variations
+    structure.py        ordering and renumbering
+    compression.py      Flate compression
+    malformed.py        controlled malformed transforms
+  utils/                filesystem, hashing, identifiers, logging
+docs/                   architecture, security model, audit, plan, guides
+tests/                  unit, integration, property, regression
 ```
 
 ## Documentation
@@ -273,7 +358,7 @@ tests/                unit, integration, property, regression
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Contributions must preserve the
 authorized-use boundary, keep generation and execution separate, and add tests
-for every behaviour change.
+for every behavior change.
 
 ## License
 

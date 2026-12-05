@@ -1,10 +1,3 @@
-"""A small, dependency-free parser for the subset of PDF used by DocHazard.
-
-The parser is used for validation and tests.  It is deliberately strict about
-stream lengths and indirect object framing: those are the properties that the
-generation engine must get right.
-"""
-
 from __future__ import annotations
 
 import re
@@ -38,8 +31,6 @@ Resolver = Callable[[PdfReference], PdfObject | None]
 
 
 class PdfParseError(ValueError):
-    """Raised when bytes cannot be parsed as the expected PDF structure."""
-
     def __init__(self, message: str, position: int | None = None) -> None:
         self.position = position
         suffix = f" at byte {position}" if position is not None else ""
@@ -47,20 +38,12 @@ class PdfParseError(ValueError):
 
 
 class Parser:
-    """Parse PDF objects from a byte buffer.
-
-    ``resolve`` may be supplied to resolve indirect ``/Length`` values while
-    parsing streams.  It is not used for arbitrary object parsing.
-    """
-
     def __init__(self, data: bytes, pos: int = 0, resolve: Resolver | None = None) -> None:
         if not isinstance(data, (bytes, bytearray)):
             raise TypeError("data must be bytes")
         self.data = bytes(data)
         self.pos = pos
         self.resolve = resolve
-
-    # -- low-level helpers -------------------------------------------------
 
     def at_end(self) -> bool:
         return self.pos >= len(self.data)
@@ -75,7 +58,6 @@ class Parser:
         self.pos += size
 
     def skip_whitespace(self) -> None:
-        """Skip PDF whitespace and comments."""
 
         while self.pos < len(self.data):
             byte = self.data[self.pos]
@@ -92,7 +74,6 @@ class Parser:
             break
 
     def read_regular_token(self) -> bytes:
-        """Read a token that ends at whitespace or a delimiter."""
 
         start = self.pos
         while self.pos < len(self.data):
@@ -122,8 +103,6 @@ class Parser:
             if following not in _WHITESPACE and following not in _DELIMITERS:
                 raise PdfParseError(f"expected {keyword!r}", self.pos)
         self.pos = end
-
-    # -- object parsing ----------------------------------------------------
 
     def parse_object(self) -> PdfObject:
         self.skip_whitespace()
@@ -334,17 +313,12 @@ class Parser:
             key = self.parse_name_bytes()
             entries[key] = self.parse_object()
 
-    # -- indirect objects --------------------------------------------------
-
     def parse_indirect_object(self, offset: int | None = None) -> IndirectObject:
         if offset is not None:
             if offset < 0 or offset >= len(self.data):
                 raise PdfParseError("object offset outside file", offset)
             self.pos = offset
 
-        # An xref offset must point at the object header, not at preceding
-        # whitespace or comments.  Being strict here catches corrupt xrefs that
-        # would otherwise be "repaired" by comment skipping.
         if self.pos >= len(self.data):
             raise PdfParseError("unexpected end of data", self.pos)
         if self.data[self.pos] not in b"+-0123456789":
@@ -395,8 +369,6 @@ class Parser:
         else:
             raise PdfParseError("stream data is not followed by an EOL", self.pos)
 
-        # Some producers put spaces or tabs before ``endstream``.  They are not
-        # part of the stream data and do not affect /Length.
         while self.peek() in (b" ", b"\t"):
             self.pos += 1
 

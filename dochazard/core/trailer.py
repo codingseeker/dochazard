@@ -1,5 +1,3 @@
-"""Trailer construction and helpers."""
-
 from __future__ import annotations
 
 from dochazard.core.objects import (
@@ -24,7 +22,6 @@ def build_trailer(
     file_id: bytes | None = None,
     extra: dict[bytes, PdfObject] | None = None,
 ) -> PdfDictionary:
-    """Build a classic trailer dictionary in deterministic key order."""
 
     if size < 1:
         raise ValueError("trailer /Size must be >= 1")

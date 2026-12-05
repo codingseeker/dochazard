@@ -1,5 +1,3 @@
-"""Tests for the PDF object model."""
-
 from __future__ import annotations
 
 import pytest
@@ -38,7 +36,7 @@ def test_to_pdf_rejects_unknown_types() -> None:
 
 def test_pdf_bool_rejects_non_bool() -> None:
     with pytest.raises(TypeError):
-        PdfBool(1)  # type: ignore[arg-type]
+        PdfBool(1)
 
 
 def test_pdf_number_rejects_bool() -> None:
@@ -86,15 +84,15 @@ def test_stream_updates_length() -> None:
     stream = PdfStream.of(b"abc", Type=PdfName(b"EmbeddedFile"))
     assert stream.dictionary.get("Length") == PdfNumber(3)
     stream.data = b"abcdef"
-    # Direct assignment is not guarded; serialization is the authority.
+
     assert stream.dictionary.get("Length") == PdfNumber(3)
 
 
 def test_stream_rejects_bad_types() -> None:
     with pytest.raises(TypeError):
-        PdfStream(PdfName(b"NotADictionary"), b"data")  # type: ignore[arg-type]
+        PdfStream(PdfName(b"NotADictionary"), b"data")
     with pytest.raises(TypeError):
-        PdfStream(PdfDictionary(), "not-bytes")  # type: ignore[arg-type]
+        PdfStream(PdfDictionary(), "not-bytes")
 
 
 def test_name_decodes_text() -> None:

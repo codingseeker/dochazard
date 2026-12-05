@@ -4,6 +4,64 @@ All notable changes to DocHazard are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- Declarative module manifest and registry with automatic category loading,
+  filtering, selection, exclusion, summary output and required-configuration
+  checks.
+- 40 security test modules across six categories:
+  - 8 action modules: URI, Launch, Named, GoTo, GoToR, SubmitForm, ImportData
+    and page additional actions.
+  - 6 annotation modules: Link, Text, FileAttachment, Widget, appearance
+    streams and malformed rectangles.
+  - 8 JavaScript modules: OpenAction, name tree, page, annotation, action
+    chains, hexadecimal strings, streams and alternative syntax.
+  - 6 form/XFA modules: AcroForm fields, field actions, SubmitForm, XFA,
+    field/widget associations and malformed fields.
+  - 6 embedded-content modules: EmbeddedFiles trees, attachments, associated
+    files, MIME variations, Unicode filenames and malformed filespecs.
+  - 6 metadata/XML modules: XMP streams, namespaces, internal entities,
+    malformed XML, character references and namespace inconsistencies.
+- Module feature validators and combined structural plus feature validation.
+- `dochazard modules list`, `modules info`, `modules categories` and
+  module-aware `generate` options (`--list`, `--module`, `--category`, `--all`,
+  `--exclude`, `--external-target`).
+- Classic-xref PDF loader used by transformations and feature checks.
+- Serialization options for hexadecimal names, literal or hexadecimal strings,
+  dictionary ordering and pretty/compact whitespace.
+- 19 registered transformations covering name and string encodings,
+  whitespace, dictionary ordering, object ordering, deterministic object
+  renumbering, Flate compression and controlled malformed variants.
+- Transformation pipeline with levels 0-4, seeded determinism, single-pass
+  serialization, post-transformation validation and explicit validity
+  classification.
+- `dochazard transform` with transformation listing, level selection, explicit
+  transformation IDs, output validation and JSON output.
+- Module, transformation, CLI, property and regression tests.
+
+### Changed
+
+- Package version is `0.3.0`.
+- The CLI help and README document the module library and transformation
+  engine instead of describing them as planned.
+
+### Security
+
+- Module generation and transformation perform no network operations and no
+  subprocess execution.
+- External-facing modules default to the reserved `.invalid` domain.
+- Generated documents are never opened or executed.
+- Malformed transformations are explicitly classified as expected-invalid.
+
+### Known limitations
+
+- Classic xref tables only; encrypted PDFs, incremental updates and xref
+  streams are rejected by the loader.
+- No callback receiver, campaign engine, processor adapters or reports yet.
+- Generated artifacts do not yet have a separate per-artifact manifest file.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

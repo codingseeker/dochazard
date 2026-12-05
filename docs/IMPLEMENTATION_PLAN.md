@@ -4,10 +4,10 @@
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Reference audit and design documents | Complete for 0.1 foundation |
+| 0 | Reference audit and design documents | Complete |
 | 0.1 | Foundation: packaging, CLI, config, logging, object model, serializer, generation, validation, tests, docs | **Complete** |
-| 0.2 | Core test-case library and module registry | Planned |
-| 0.3 | Transformation engine | Planned |
+| 0.2 | Core test-case library and module registry | **Complete** |
+| 0.3 | Transformation engine | **Complete** |
 | 0.4 | External interaction testing, callback infrastructure, SSRF/XML tests | Planned |
 | 0.5 | Campaign engine and target processor adapters | Planned |
 | 0.6 | Reporting and parser-differential testing | Planned |
@@ -50,83 +50,134 @@ Acceptance evidence:
 
 | Criterion | Evidence |
 |---|---|
-| `pip install -e .` works | Editable install completed in a fresh virtual environment |
+| `pip install -e .` works | Editable and wheel/sdist installation completed |
 | `dochazard --help` works | CLI test and manual smoke test |
-| `dochazard --version` works | `dochazard 0.1.0` |
+| `dochazard --version` works | `dochazard 0.3.0` |
 | Generate a valid minimal PDF | `dochazard generate`; validator passes; optional `pdfinfo` integration |
 | Validate the generated PDF | `dochazard validate` returns 0 |
-| Tests pass | `pytest`, Ruff and mypy pass at the time of writing |
-| Deterministic output | Property test and regression test compare repeated bytes |
+| Tests pass | `pytest`, Ruff and mypy pass |
+| Deterministic output | Property and regression tests compare repeated bytes |
 
 Known limitations:
 
 - Classic xref only; no xref streams, object streams or incremental updates.
-- One foundation generator only; no security modules yet.
-- No transformations, callbacks, campaigns, targets or reports.
 - Validation is structural only and intentionally does not claim safety.
 - No encryption or signature handling.
 - No cross-platform installer testing beyond Linux.
 
-## Phase 0.2 — Core test-case library
+## Phase 0.2 — Core test-case library (complete)
 
-Planned work:
+Implemented:
 
-1. Implement `modules/registry.py` and `modules/manifest.py`.
-2. Define a module contract with:
-   - stable ID (for example `PDF-ACTION-001`);
-   - name, description and rationale;
-   - category and target feature;
-   - parameters and required configuration;
-   - safety classification;
-   - external-interaction requirements;
-   - generation function;
-   - validation function;
-   - expected document and security behaviour.
-3. Implement modules for:
-   - actions (URI, Launch, GoTo, GoToR, SubmitForm, ImportData, JavaScript,
-     OpenAction, additional actions, named actions);
-   - JavaScript placements and harmless proof-of-execution markers;
-   - annotations, widgets and appearance streams;
-   - AcroForm and XFA structures;
-   - metadata/XMP and XML packets;
-   - embedded files and file specifications;
-   - controlled malformed structures;
-   - parser-differential fixtures.
-4. Add `dochazard modules list/info` and `dochazard generate --module/--category`.
-5. Require every module to have metadata and tests.
-6. Emit an artifact manifest with IDs, versions, parameters, seed, hashes,
-   validation results and expected behaviour.
-7. Add module composition with collision checks and reference preservation.
+1. **Module contract.** `modules/manifest.py` defines `ModuleManifest`,
+   `ModuleContext`, `ModuleCheck`, `Module`, `ModuleCategory`,
+   `SafetyClassification`, `ExternalInteraction`, generator and feature
+   validator callables.
+2. **Registry.** `modules/registry.py` imports the six category packages,
+   registers their `MODULES` tuples, rejects duplicate IDs, and supports
+   category filtering, ID selection, `--all`, exclusion and
+   required-configuration checks.
+3. **Module library.** 40 modules:
+   - 8 actions: URI, Launch, Named, GoTo, GoToR, SubmitForm, ImportData and
+     page additional actions.
+   - 6 annotations: Link, Text, FileAttachment, Widget, appearance streams and
+     malformed rectangles.
+   - 8 JavaScript: OpenAction, name tree, page, annotation, action chains,
+     hexadecimal strings, streams and alternative syntax.
+   - 6 forms/XFA: AcroForm text fields, field actions, SubmitForm, XFA,
+     field/widget associations and malformed fields.
+   - 6 embedded content: EmbeddedFiles trees, attachments, associated files,
+     MIME variations, Unicode filenames and malformed filespecs.
+   - 6 metadata/XML: XMP streams, namespaces, internal entities, malformed XML,
+     character references and namespace inconsistencies.
+4. **Generation support.** `generators/builder.py` and
+   `generators/helpers.py` provide shared page, annotation, action, name-tree,
+   embedded-file, XMP and form assembly.
+5. **Feature validation.** `modules/checks.py` and `modules/validation.py`
+   combine structural validation with module-specific feature checks and a
+   module marker.
+6. **CLI.** `dochazard modules list/info/categories` and module-aware
+   `generate` options `--list`, `--module`, `--category`, `--all`, `--exclude`
+   and `--external-target`.
+7. **Safety.** External targets default to reserved `.invalid` hosts.
+   Generation performs no network operations and no subprocess execution. The
+   four malformed-feature modules produce structurally valid PDFs with
+   intentionally malformed feature dictionaries.
+8. **Tests and documentation.** Registry, metadata, determinism, distinctness,
+   feature-validation, safety and CLI tests; module metadata and usage docs.
 
-Acceptance criteria:
+Acceptance evidence:
 
-- Modules can be listed and inspected.
-- Individual modules generate distinct, manifest-backed artifacts.
-- Generated artifacts pass the appropriate structural validation.
-- Incompatible payloads are rejected.
-- Every module has tests and documentation.
+| Criterion | Evidence |
+|---|---|
+| Modules can be listed and inspected | `modules list/info/categories` and CLI tests |
+| Each module generates a distinct artifact | Per-module hashes and distinctness test |
+| Generated artifacts pass structural validation | Every module validates structurally and through its feature validator |
+| Every module has metadata | Manifest completeness test |
+| Every module has tests | Registry loop tests all 40 modules |
+| Determinism | Same module and seed produce identical bytes |
+| No network or subprocess activity | Monkeypatched socket/subprocess safety test |
+| Malformed features remain structural PDFs | Malformed modules validate and are classified |
 
-## Phase 0.3 — Transformation engine
+Known gaps from the original phase sketch:
 
-Planned work:
+- There is no separate per-artifact manifest file yet. Command JSON output
+  records module metadata, seed, SHA-256 and validation evidence.
+- There is no in-document module composition engine. Multiple selected modules
+  produce separate artifacts, and reference-collision checks are therefore not
+  applicable yet.
+- Parser-differential fixtures are deferred to phase 0.6.
 
-- Name/string/hex/whitespace variations.
-- Object and dictionary ordering variants.
-- Stream compression.
-- Deterministic seeded randomization.
-- Valid structural alternatives and controlled malformed variants.
-- Transform pipeline with declared input requirements, output guarantees,
-  semantic-equivalence expectations, reversibility and validation.
-- Levels 0-4 with accurate documentation.
-- Validation after every transformation.
-- Regression tests for each transformation.
+## Phase 0.3 — Transformation engine (complete)
 
-Acceptance criteria:
+Implemented:
 
-- Transformations are reproducible.
-- Validity claims are verified, not assumed.
-- Invalid transformations are classified.
-- Each transformation has a regression test.
+- `core/loader.py` loads classic-xref PDFs into a `LoadedPdf` model and rejects
+  encrypted files, incremental updates and cross-reference streams.
+- `SerializationOptions` supports hexadecimal names, literal or hexadecimal
+  strings, preserved/sorted/reversed dictionary order and compact/pretty
+  whitespace.
+- 19 registered transformations:
+  - encoding: `name-encoding-hex`, `string-encoding-hex`,
+    `string-encoding-literal`;
+  - whitespace: `whitespace-pretty`;
+  - structural: `dictionary-order`, `dictionary-order-reverse`,
+    `object-order`, `object-order-reverse`, `renumber-objects`;
+  - compression: `flate-compression`;
+  - identity: `identity`;
+  - malformed: `malformed-reference`, `malformed-page-tree`,
+    `malformed-dictionary`, `malformed-metadata`, `truncate-document`,
+    `malformed-xref-offset`, `malformed-stream-length`, `remove-root`.
+- Level pipelines 0-4 with seeded determinism.
+- A single serialization pass for document-phase transforms, followed by
+  byte-phase transforms.
+- Post-transformation structural validation and explicit statuses:
+  `verified-valid`, `verified-invalid`, `validity-mismatch` and
+  `validation-skipped`.
+- `dochazard transform` with `--list`, `--level`, `--transform`, `--seed`,
+  `--validate/--no-validate`, `--force`, `--output` and `--json`.
+- Unit, property, regression and CLI tests for every transformation, pipeline
+  level, determinism and validity classification.
+
+Acceptance evidence:
+
+| Criterion | Evidence |
+|---|---|
+| Transformations are reproducible | Same input, selection and seed produce identical bytes and SHA-256 |
+| Validity claims are verified | Output is validated unless explicitly skipped |
+| Invalid transformations are classified | Malformed transforms produce `verified-invalid` |
+| Each transformation has a regression test | Contract test pins IDs and classifications for all 19 |
+| Safe levels remain valid | Levels 0-3 validate; property tests cover multiple seeds |
+| Level 4 is intentionally invalid | Level 4 validates as invalid and exits 0 |
+
+Known limitations:
+
+- Classic xref tables only; the loader rejects encrypted PDFs, incremental
+  updates and xref streams.
+- No repair of arbitrary malformed input.
+- Some readers may repair files DocHazard classifies as structurally invalid.
+- Malformed transforms intentionally damage one structural property; they are
+  not comprehensive parser fuzzing.
 
 ## Phase 0.4 — External interaction testing
 
@@ -217,16 +268,17 @@ Acceptance criteria:
 
 | Risk | Control |
 |---|---|
-| Malformed artifacts crash external parsers | Isolated subprocesses, timeouts, output limits, no auto-open |
-| Generated content leaks into the wrong environment | Explicit output directory, hashes, manifests, warnings |
-| Network access during generation | No network code in generation; tests assert offline behaviour |
-| Shell injection in processor adapters | Argument lists only; `shell=False`; no PDF-derived commands |
-| Callback data collection overreach | Localhost default, minimal metadata, body logging off |
+| Malformed artifacts crash external parsers | Isolated processing, timeouts, output limits, no auto-open |
+| Generated content leaks into the wrong environment | Explicit output directory, hashes, warnings |
+| Network access during generation | No network code in generation or transformation; safety test blocks sockets |
+| Shell injection in processor adapters | Argument lists only; `shell=False`; no PDF-derived commands (0.5) |
+| Callback data collection overreach | Localhost default, minimal metadata, body logging off (0.4) |
 | Validity claims become exploitation claims | Evidence vocabulary and separate observation records |
 | Feature-count inflation | Each phase requires tests and documentation before completion |
 
 ## Next phase
 
-Start 0.2 with the module registry and manifest, then implement the first
-narrow category (actions) end-to-end before expanding the library. Keep the
-generation/execution separation intact.
+Start 0.4 with the callback receiver and explicit external-interaction
+configuration. Keep generation and execution separate, default to loopback and
+reserved domains, and add correlation and no-network tests before expanding the
+external test library.

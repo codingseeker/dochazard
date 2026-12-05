@@ -1,5 +1,3 @@
-"""Classic cross-reference table construction and parsing."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -20,8 +18,6 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class XrefEntry:
-    """One entry in a classic cross-reference table."""
-
     offset: int
     generation: int
     in_use: bool
@@ -37,8 +33,6 @@ class XrefEntry:
 
 @dataclass(frozen=True, slots=True)
 class XrefTable:
-    """Parsed classic xref table and its trailer."""
-
     entries: dict[int, XrefEntry]
     trailer: PdfDictionary
     start_offset: int
@@ -68,12 +62,6 @@ def build_xref_table(
     size: int,
     generations: Mapping[int, int] | None = None,
 ) -> bytes:
-    """Build a single-section classic xref table.
-
-    ``offsets`` maps in-use object numbers to byte offsets.  Missing object
-    numbers are written as free entries and linked through the free list, with
-    object 0 as its head.
-    """
 
     if size < 1:
         raise ValueError("xref size must be >= 1")
@@ -112,7 +100,6 @@ def build_xref_table(
 
 
 def find_startxref(data: bytes) -> int:
-    """Return the byte offset stored after the final ``startxref`` keyword."""
 
     marker = b"startxref"
     index = data.rfind(marker)
@@ -129,7 +116,6 @@ def find_startxref(data: bytes) -> int:
 
 
 def parse_xref(data: bytes, start_offset: int | None = None) -> XrefTable:
-    """Parse a classic (not cross-reference-stream) xref table."""
 
     if start_offset is None:
         start_offset = find_startxref(data)

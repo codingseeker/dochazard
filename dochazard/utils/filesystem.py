@@ -1,5 +1,3 @@
-"""Filesystem helpers with explicit overwrite and size rules."""
-
 from __future__ import annotations
 
 import os
@@ -19,23 +17,18 @@ __all__ = [
 
 
 class FilesystemError(RuntimeError):
-    """Base class for output path failures."""
+    pass
 
 
 class OutputExistsError(FilesystemError):
-    """Raised when an output file exists and overwrite was not requested."""
+    pass
 
 
 class OutputPathError(FilesystemError):
-    """Raised when an output path is not usable."""
+    pass
 
 
 def resolve_output_path(output: str | Path, default_filename: str) -> Path:
-    """Resolve a CLI output argument to a concrete file path.
-
-    An existing directory, a trailing separator, or a path without a file
-    suffix is treated as a directory.  Anything else is treated as a file.
-    """
 
     if not default_filename or Path(default_filename).name != default_filename:
         raise OutputPathError("default_filename must be a plain filename")
@@ -54,7 +47,6 @@ def resolve_output_path(output: str | Path, default_filename: str) -> Path:
 
 
 def ensure_directory(path: str | Path) -> Path:
-    """Create a directory, refusing to replace a non-directory."""
 
     directory = Path(path).expanduser()
     if directory.exists() and not directory.is_dir():
@@ -70,7 +62,6 @@ def write_bytes(
     force: bool = False,
     max_bytes: int | None = None,
 ) -> Path:
-    """Atomically write bytes without overwriting unless ``force`` is true."""
 
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("data must be bytes")
@@ -117,7 +108,6 @@ def write_bytes(
 
 
 def iter_pdf_files(path: str | Path) -> Iterator[Path]:
-    """Yield PDF files from a file or directory, sorted for determinism."""
 
     source = Path(path).expanduser()
     if not source.exists():

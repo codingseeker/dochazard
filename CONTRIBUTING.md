@@ -31,14 +31,17 @@ pytest
 
 ## What to contribute
 
-Useful contributions in the 0.1 phase:
+Useful contributions in the 0.3 phase:
 
-- Bug fixes in the object model, serializer, parser, xref or validator.
+- Bug fixes in the object model, serializer, parser, loader, xref, validator,
+  module library or transformation engine.
 - Missing tests and regression tests.
 - Documentation corrections.
 - Performance and memory improvements that preserve determinism.
 - CLI usability and error-message improvements.
-- Design review of the planned module and transformation interfaces.
+- New modules with complete metadata and validation.
+- New transformations with declared requirements, guarantees and tests.
+- Design review of callback, campaign and reporting interfaces.
 
 Please do not add:
 
@@ -73,7 +76,7 @@ Please do not add:
 - [ ] Documentation updated.
 - [ ] Changelog updated for user-visible changes.
 
-## Module contributions (from 0.2 onward)
+## Module and transformation contributions
 
 Read [docs/MODULE_DEVELOPMENT.md](docs/MODULE_DEVELOPMENT.md). A module
 contribution must include:
@@ -82,9 +85,19 @@ contribution must include:
 - Complete manifest metadata.
 - Deterministic generation.
 - Structural validation.
+- Feature validation with the module marker.
 - Tests, including a seeded regression fixture.
-- Documentation of expected behaviour and limitations.
+- Documentation of expected behavior and limitations.
 - Explicit safety classification and external-interaction requirements.
+
+A transformation contribution must include:
+
+- A stable transformation ID and complete manifest.
+- Declared level, phase, input requirements, output guarantees and expected
+  validity.
+- Deterministic behavior for a fixed seed.
+- A regression test pinning its classification.
+- A pipeline-level placement if it belongs in a level.
 
 ## Licence
 

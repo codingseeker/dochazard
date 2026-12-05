@@ -1,9 +1,3 @@
-"""Structural validation for PDF documents.
-
-Validation is deliberately evidence-oriented: it reports what was checked and
-what failed.  It does not claim that a document is safe or exploitable.
-"""
-
 from __future__ import annotations
 
 import re
@@ -92,8 +86,6 @@ class ValidationResult:
 
 
 class _ObjectResolver:
-    """Resolve indirect objects by number while parsing a document."""
-
     def __init__(self, data: bytes, xref: XrefTable) -> None:
         self.data = data
         self.xref = xref
@@ -199,7 +191,6 @@ def validate_pdf_bytes(
     max_bytes: int = DEFAULT_MAX_BYTES,
     path: str | Path | None = None,
 ) -> ValidationResult:
-    """Validate the structural integrity of PDF bytes."""
 
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("data must be bytes")
@@ -438,6 +429,21 @@ def validate_pdf_bytes(
                     )
                 _check_page_tree(objects, catalog, issues)
 
+    if isinstance(info, PdfReference):
+        info_obj = objects.get(info.object_number)
+        if (
+            info_obj is not None
+            and info_obj.generation == info.generation
+            and not isinstance(info_obj.value, PdfDictionary)
+        ):
+            issues.append(
+                ValidationIssue(
+                    code="info-not-dictionary",
+                    message="/Info does not resolve to a dictionary",
+                    object_number=info.object_number,
+                )
+            )
+
     valid = not any(issue.is_error for issue in issues)
     return ValidationResult(
         valid=valid,
@@ -454,7 +460,6 @@ def validate_pdf_file(
     *,
     max_bytes: int = DEFAULT_MAX_BYTES,
 ) -> ValidationResult:
-    """Read and validate one PDF file."""
 
     file_path = Path(path)
     if not file_path.exists():

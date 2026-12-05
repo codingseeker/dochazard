@@ -1,5 +1,3 @@
-"""PDF document generators."""
-
 from __future__ import annotations
 
 from dochazard.generators.base import (

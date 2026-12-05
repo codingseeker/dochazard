@@ -1,5 +1,3 @@
-"""Core PDF object, serialization and validation primitives."""
-
 from __future__ import annotations
 
 from dochazard.core.document import PdfDocument, PdfDocumentError

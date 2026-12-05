@@ -1,5 +1,3 @@
-"""Tests for the low-level PDF parser."""
-
 from __future__ import annotations
 
 import pytest

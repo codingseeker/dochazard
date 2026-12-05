@@ -1,10 +1,8 @@
-"""PDF document construction and classic serialization."""
-
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +15,11 @@ from dochazard.core.objects import (
     to_pdf,
 )
 from dochazard.core.references import InvalidReference, check_references
-from dochazard.core.serializer import serialize_indirect_object, serialize_object
+from dochazard.core.serializer import (
+    SerializationOptions,
+    serialize_indirect_object,
+    serialize_object,
+)
 from dochazard.core.trailer import build_trailer
 from dochazard.core.xref import build_xref_table
 
@@ -28,17 +30,10 @@ _BINARY_COMMENT = b"%\xe2\xe3\xcf\xd3\n"
 
 
 class PdfDocumentError(ValueError):
-    """Raised when a document cannot be assembled safely."""
+    pass
 
 
 class PdfDocument:
-    """A collection of indirect objects plus trailer information.
-
-    The class does not hold a mutable byte buffer.  ``to_bytes`` performs the
-    complete two-pass serialization required to calculate cross-reference
-    offsets.
-    """
-
     def __init__(
         self,
         *,
@@ -46,7 +41,7 @@ class PdfDocument:
         root: PdfReference | None = None,
         info: PdfReference | None = None,
         file_id: bytes | None = None,
-        trailer_extra: Mapping[str | bytes, PdfObject] | None = None,
+        trailer_extra: Mapping[str, PdfObject] | Mapping[bytes, PdfObject] | None = None,
     ) -> None:
         if not _VERSION_RE.match(version):
             raise PdfDocumentError(f"invalid PDF version: {version!r}")
@@ -83,7 +78,6 @@ class PdfDocument:
         number: int | None = None,
         generation: int = 0,
     ) -> PdfReference:
-        """Add an indirect object and return its reference."""
 
         pdf_value = to_pdf(value)
         if number is None:
@@ -129,8 +123,15 @@ class PdfDocument:
         self.object(reference)
         self.info = reference
 
+    def replace_object(self, reference: PdfReference, value: PdfObject | Any) -> None:
+        obj = self.object(reference)
+        self._objects[obj.object_number] = IndirectObject(
+            obj.object_number,
+            obj.generation,
+            to_pdf(value),
+        )
+
     def invalid_references(self) -> list[InvalidReference]:
-        """Return references that do not resolve to a matching object."""
 
         extra: list[tuple[str, PdfReference]] = []
         if self.root is not None:
@@ -139,14 +140,25 @@ class PdfDocument:
             extra.append(("document /Info", self.info))
         return check_references(self._objects, extra)
 
-    def _body(self) -> tuple[bytes, bytes, dict[int, int]]:
+    def _body(
+        self,
+        options: SerializationOptions | None = None,
+        object_order: Sequence[int] | None = None,
+    ) -> tuple[bytes, bytes, dict[int, int]]:
         header = f"%PDF-{self.version}\n".encode("ascii") + _BINARY_COMMENT
         body = bytearray()
         offsets: dict[int, int] = {}
 
-        for number in sorted(self._objects):
+        if object_order is None:
+            order = sorted(self._objects)
+        else:
+            order = list(object_order)
+            if len(order) != len(self._objects) or set(order) != set(self._objects):
+                raise PdfDocumentError("object_order must contain every object exactly once")
+
+        for number in order:
             offsets[number] = len(header) + len(body)
-            body.extend(serialize_indirect_object(self._objects[number]))
+            body.extend(serialize_indirect_object(self._objects[number], options))
 
         return header, bytes(body), offsets
 
@@ -156,14 +168,19 @@ class PdfDocument:
         header, body, _ = self._body()
         return hashlib.sha256(header + body).digest()[:16]
 
-    def to_bytes(self) -> bytes:
+    def to_bytes(
+        self,
+        *,
+        options: SerializationOptions | None = None,
+        object_order: Sequence[int] | None = None,
+    ) -> bytes:
         if self.root is None:
             raise PdfDocumentError("cannot serialize a document without a /Root reference")
         self.object(self.root)
         if self.info is not None:
             self.object(self.info)
 
-        header, body, offsets = self._body()
+        header, body, offsets = self._body(options, object_order)
         size = max(self._objects, default=0) + 1
         generations = {number: obj.generation for number, obj in self._objects.items()}
         xref = build_xref_table(offsets, size=size, generations=generations)
@@ -181,7 +198,7 @@ class PdfDocument:
             + body
             + xref
             + b"trailer\n"
-            + serialize_object(trailer)
+            + serialize_object(trailer, options)
             + b"\nstartxref\n"
             + str(startxref).encode("ascii")
             + b"\n%%EOF\n"

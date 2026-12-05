@@ -1,5 +1,3 @@
-"""Regression tests for the v0.1 foundation contract."""
-
 from __future__ import annotations
 
 from dochazard.core.validation import validate_pdf_bytes

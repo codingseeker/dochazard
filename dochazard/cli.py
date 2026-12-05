@@ -1,5 +1,3 @@
-"""Command-line interface for DocHazard."""
-
 from __future__ import annotations
 
 import json
@@ -15,8 +13,25 @@ import typer
 
 from dochazard import APP_NAME, __version__
 from dochazard.config import Config, ConfigError, load_config
+from dochazard.core.loader import PdfLoadError
 from dochazard.core.validation import ValidationResult, validate_pdf_bytes, validate_pdf_file
 from dochazard.generators.base import DocumentSpec, generate_minimal_pdf
+from dochazard.modules.manifest import Module, ModuleContext
+from dochazard.modules.registry import (
+    ModuleRegistry,
+    ModuleSelectionError,
+    get_registry,
+)
+from dochazard.modules.validation import (
+    ModuleValidationResult,
+    validate_module_artifact,
+)
+from dochazard.transforms.pipeline import apply_pipeline
+from dochazard.transforms.registry import (
+    TransformationRegistry,
+    TransformationSelectionError,
+    get_transformation_registry,
+)
 from dochazard.utils.filesystem import (
     FilesystemError,
     OutputExistsError,
@@ -26,6 +41,7 @@ from dochazard.utils.filesystem import (
     write_bytes,
 )
 from dochazard.utils.hashing import sha256_bytes
+from dochazard.utils.identifiers import safe_slug
 from dochazard.utils.logging import configure_logging, get_logger
 
 __all__ = ["app"]
@@ -36,15 +52,17 @@ app = typer.Typer(
     name=APP_NAME,
     help=(
         "Offensive PDF security testing and research framework.\n\n"
-        "Version 0.1 implements the PDF object model, deterministic serialization, "
-        "basic generation, structural validation, configuration and logging."
+        "Version 0.3 implements the PDF object model, deterministic serialization, "
+        "the security test module library, structural validation, transformation "
+        "pipelines, configuration and logging."
     ),
     no_args_is_help=True,
     add_completion=False,
 )
-
 config_app = typer.Typer(help="Inspect DocHazard configuration.")
+modules_app = typer.Typer(help="List and inspect PDF security test modules.")
 app.add_typer(config_app, name="config")
+app.add_typer(modules_app, name="modules")
 
 
 @dataclass(slots=True)
@@ -71,6 +89,94 @@ def _fail(message: str, *, code: int = 1) -> NoReturn:
 
 def _json(value: Any) -> None:
     typer.echo(json.dumps(value, indent=2, sort_keys=True))
+
+
+def _registry() -> ModuleRegistry:
+    return get_registry()
+
+
+def _transformation_registry() -> TransformationRegistry:
+    return get_transformation_registry()
+
+
+def _module_rows(modules: tuple[Module, ...]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": module.id,
+            "name": module.manifest.name,
+            "category": str(module.category),
+            "safety": str(module.manifest.safety_classification),
+            "external_interaction": str(module.manifest.external_interaction),
+            "target_feature": module.manifest.target_feature,
+        }
+        for module in modules
+    ]
+
+
+def _print_module_rows(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        typer.echo("no modules matched")
+        return
+    id_width = max(len("ID"), *(len(str(row["id"])) for row in rows))
+    category_width = max(len("CATEGORY"), *(len(str(row["category"])) for row in rows))
+    safety_width = max(len("SAFETY"), *(len(str(row["safety"])) for row in rows))
+    typer.echo(
+        f"{'ID':<{id_width}}  {'CATEGORY':<{category_width}}  {'SAFETY':<{safety_width}}  NAME"
+    )
+    for row in rows:
+        typer.echo(
+            f"{row['id']:<{id_width}}  {row['category']:<{category_width}}  "
+            f"{row['safety']:<{safety_width}}  {row['name']}"
+        )
+
+
+def _print_module_info(module: Module) -> None:
+    manifest = module.manifest
+    fields = [
+        ("id", manifest.id),
+        ("name", manifest.name),
+        ("category", str(manifest.category)),
+        ("version", manifest.version),
+        ("description", manifest.description),
+        ("target_feature", manifest.target_feature),
+        ("expected_document_behavior", manifest.expected_document_behavior),
+        ("expected_security_behavior", manifest.expected_security_behavior),
+        ("safety_classification", str(manifest.safety_classification)),
+        ("external_interaction", str(manifest.external_interaction)),
+        ("required_configuration", ", ".join(manifest.required_configuration) or "<none>"),
+        ("expected_structurally_valid", str(manifest.expected_structurally_valid)),
+        ("references", ", ".join(manifest.references) or "<none>"),
+        ("tags", ", ".join(manifest.tags) or "<none>"),
+    ]
+    for key, value in fields:
+        typer.echo(f"{key}: {value}")
+    if manifest.notes:
+        typer.echo("notes:")
+        for note in manifest.notes:
+            typer.echo(f"  - {note}")
+
+
+def _select_modules(
+    module_ids: list[str] | None,
+    category: str | None,
+    all_modules: bool,
+    exclude_ids: list[str] | None = None,
+) -> tuple[Module, ...]:
+    ids = [item for value in (module_ids or []) for item in value.split(",") if item]
+    excluded = [item for value in (exclude_ids or []) for item in value.split(",") if item]
+    if not ids and category is None and not all_modules:
+        if excluded:
+            _fail("--exclude requires --module, --category or --all", code=2)
+        return ()
+    try:
+        return _registry().select(
+            ids,
+            category=category,
+            all_modules=all_modules,
+            exclude=excluded,
+        )
+    except ModuleSelectionError as exc:
+        _fail(str(exc), code=2)
 
 
 @app.callback()
@@ -104,8 +210,6 @@ def main(
         help="Log output format: text or json.",
     ),
 ) -> None:
-    """Load configuration and configure logging for every command."""
-
     if verbose and quiet:
         _fail("--verbose and --quiet are mutually exclusive", code=2)
 
@@ -154,15 +258,13 @@ def _writable_directory_check(directory: Path) -> tuple[bool, str]:
     return False, f"{parent} is not writable, so {candidate} cannot be created"
 
 
-@app.command()
+@app.command(help="Check the local environment, modules and optional external tools.")
 def doctor(
     ctx: typer.Context,
     json_output: bool = typer.Option(
         False, "--json", metavar="", help="Emit machine-readable JSON."
     ),
 ) -> None:
-    """Check the local environment and optional external tools."""
-
     state = _state(ctx)
     checks: list[dict[str, Any]] = []
 
@@ -206,6 +308,26 @@ def doctor(
         }
     )
 
+    module_count = len(_registry().all())
+    checks.append(
+        {
+            "name": "modules",
+            "required": True,
+            "ok": module_count > 0,
+            "detail": f"{module_count} registered test modules",
+        }
+    )
+
+    transformation_count = len(_transformation_registry().all())
+    checks.append(
+        {
+            "name": "transformations",
+            "required": True,
+            "ok": transformation_count > 0,
+            "detail": f"{transformation_count} registered transformations",
+        }
+    )
+
     for tool in ("qpdf", "pdfinfo", "pdftotext", "mutool"):
         location = shutil.which(tool)
         checks.append(
@@ -223,7 +345,7 @@ def doctor(
             "required": False,
             "ok": not state.config.network_enabled,
             "detail": (
-                "enabled by configuration (no network code runs in version 0.1)"
+                "enabled by configuration (no network code runs in version 0.3)"
                 if state.config.network_enabled
                 else "disabled"
             ),
@@ -245,38 +367,164 @@ def doctor(
         raise typer.Exit(1)
 
 
-@app.command()
-def generate(
-    ctx: typer.Context,
-    output: Path | None = typer.Option(
-        None,
-        "--output",
-        "-o",
-        help="Output file or directory. Defaults to the configured output directory.",
-    ),
-    title: str | None = typer.Option(None, "--title", help="Document title."),
-    text: str | None = typer.Option(None, "--text", help="Body text for the generated page."),
-    seed: int | None = typer.Option(None, "--seed", help="Non-negative generation seed."),
-    force: bool = typer.Option(
-        False, "--force", metavar="", help="Replace an existing output file."
-    ),
-    json_output: bool = typer.Option(
-        False, "--json", metavar="", help="Emit machine-readable JSON."
-    ),
+def _write_artifact(
+    target: Path,
+    data: bytes,
+    *,
+    configuration: Config,
+    force: bool,
+) -> Path:
+    try:
+        return write_bytes(
+            target,
+            data,
+            force=force,
+            max_bytes=configuration.max_artifact_bytes,
+        )
+    except OutputExistsError:
+        _fail(f"refusing to overwrite {target}; pass --force to replace it")
+    except (FilesystemError, OSError) as exc:
+        _fail(str(exc))
+
+
+def _module_output_target(
+    output: Path | None,
+    default_directory: Path,
+    module: Module,
+    *,
+    single: bool,
+) -> Path:
+    filename = f"{safe_slug(module.id)}.pdf"
+    if output is None:
+        return default_directory / filename
+    if single:
+        return resolve_output_path(output, filename)
+    path = output.expanduser()
+    if path.exists() and path.is_file():
+        _fail("multiple modules require an output directory, not a file", code=2)
+    if path.suffix and not path.exists():
+        _fail("multiple modules require an output directory, not a file", code=2)
+    return resolve_output_path(path, filename)
+
+
+def _module_result(
+    module: Module,
+    data: bytes,
+    written: Path,
+    validation: ModuleValidationResult | None,
+    *,
+    seed: int,
+) -> dict[str, Any]:
+    return {
+        "status": "generated",
+        "module": module.id,
+        "module_name": module.manifest.name,
+        "category": str(module.category),
+        "path": str(written),
+        "sha256": sha256_bytes(data),
+        "size": len(data),
+        "seed": seed,
+        "expected_structurally_valid": module.manifest.expected_structurally_valid,
+        "validation": validation.to_dict() if validation else None,
+    }
+
+
+def _print_module_result(result: dict[str, Any]) -> None:
+    typer.echo(f"generated: {result['path']}")
+    typer.echo(f"module:    {result['module']} ({result['module_name']})")
+    typer.echo(f"sha256:    {result['sha256']}")
+    typer.echo(f"size:      {result['size']} bytes")
+    validation = result.get("validation")
+    if isinstance(validation, dict):
+        typer.echo(f"validation: {'valid' if validation['valid'] else 'invalid'}")
+
+
+def _generate_modules(
+    selected: tuple[Module, ...],
+    configuration: Config,
+    *,
+    output: Path | None,
+    seed: int,
+    force: bool,
+    json_output: bool,
+    external_target: str | None,
 ) -> None:
-    """Generate the version 0.1 foundation PDF."""
+    single = len(selected) == 1
+    results: list[dict[str, Any]] = []
+    for module in selected:
+        context = ModuleContext(seed=seed, external_target=external_target)
+        data = module.build(context)
+        validation: ModuleValidationResult | None = None
+        if configuration.validate_after_generate:
+            validation = validate_module_artifact(
+                module,
+                data,
+                max_bytes=configuration.max_artifact_bytes,
+            )
+            if not validation.valid:
+                for check in validation.errors:
+                    typer.echo(
+                        f"module validation error: {check.code}: {check.message}",
+                        err=True,
+                    )
+                for issue in validation.structural.errors:
+                    typer.echo(
+                        f"structural validation error: {issue.code}: {issue.message}",
+                        err=True,
+                    )
+                _fail(f"module {module.id} produced an invalid artifact; nothing was written")
 
-    state = _state(ctx)
-    configuration = state.config
-    resolved_seed = configuration.seed if seed is None else seed
-    if resolved_seed < 0:
-        _fail("--seed must be non-negative", code=2)
+        target = _module_output_target(
+            output,
+            configuration.output_dir,
+            module,
+            single=single,
+        )
+        written = _write_artifact(target, data, configuration=configuration, force=force)
+        result = _module_result(module, data, written, validation, seed=seed)
+        results.append(result)
+        _log.info(
+            "generated module artifact",
+            extra={
+                "dh_module": module.id,
+                "dh_path": str(written),
+                "dh_size": len(data),
+                "dh_sha256": result["sha256"],
+            },
+        )
+        if not json_output:
+            _print_module_result(result)
 
+    if json_output:
+        if single:
+            _json(results[0])
+        else:
+            _json(
+                {
+                    "status": "generated",
+                    "count": len(results),
+                    "artifacts": results,
+                }
+            )
+    elif not single:
+        typer.echo(f"summary: {len(results)} artifacts generated")
+
+
+def _generate_foundation(
+    configuration: Config,
+    *,
+    output: Path | None,
+    title: str | None,
+    text: str | None,
+    seed: int,
+    force: bool,
+    json_output: bool,
+) -> None:
     spec_defaults = DocumentSpec()
     spec = DocumentSpec(
         title=title if title is not None else spec_defaults.title,
         text=text if text is not None else spec_defaults.text,
-        seed=resolved_seed,
+        seed=seed,
     )
     data = generate_minimal_pdf(spec)
 
@@ -296,27 +544,14 @@ def generate(
         if output is None
         else resolve_output_path(output, "minimal.pdf")
     )
-    try:
-        written = write_bytes(
-            target,
-            data,
-            force=force,
-            max_bytes=configuration.max_artifact_bytes,
-        )
-    except OutputExistsError:
-        _fail(
-            f"refusing to overwrite {target}; pass --force to replace it",
-            code=1,
-        )
-    except (FilesystemError, OSError) as exc:
-        _fail(str(exc))
+    written = _write_artifact(target, data, configuration=configuration, force=force)
 
     payload = {
         "status": "generated",
         "path": str(written),
         "sha256": sha256_bytes(data),
         "size": len(data),
-        "seed": resolved_seed,
+        "seed": seed,
         "validation": validation.to_dict() if validation else None,
     }
     _log.info(
@@ -337,6 +572,146 @@ def generate(
             typer.echo(f"validation: {'valid' if validation.valid else 'invalid'}")
 
 
+@app.command(help="Generate the foundation PDF or selected security test modules.")
+def generate(
+    ctx: typer.Context,
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output file or directory. Defaults to the configured output directory.",
+    ),
+    title: str | None = typer.Option(None, "--title", help="Foundation document title."),
+    text: str | None = typer.Option(None, "--text", help="Foundation document body text."),
+    seed: int | None = typer.Option(None, "--seed", help="Non-negative generation seed."),
+    force: bool = typer.Option(
+        False, "--force", metavar="", help="Replace an existing output file."
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+    list_modules: bool = typer.Option(
+        False, "--list", metavar="", help="List available modules and exit."
+    ),
+    module_ids: list[str] | None = typer.Option(
+        None,
+        "--module",
+        "-m",
+        help="Module ID to generate. Repeat the option or use a comma-separated list.",
+    ),
+    category: str | None = typer.Option(
+        None, "--category", help="Generate every module in a category."
+    ),
+    all_modules: bool = typer.Option(
+        False, "--all", metavar="", help="Generate every registered module."
+    ),
+    exclude_ids: list[str] | None = typer.Option(
+        None,
+        "--exclude",
+        "-x",
+        help="Module ID to exclude. Repeat the option or use a comma-separated list.",
+    ),
+    external_target: str | None = typer.Option(
+        None,
+        "--external-target",
+        help="Explicit URI used by modules that support external targets.",
+    ),
+) -> None:
+    state = _state(ctx)
+    configuration = state.config
+
+    if list_modules:
+        modules = _registry().all()
+        rows = _module_rows(modules)
+        if json_output:
+            _json({"count": len(modules), "modules": [module.to_dict() for module in modules]})
+        else:
+            _print_module_rows(rows)
+        return
+
+    resolved_seed = configuration.seed if seed is None else seed
+    if resolved_seed < 0:
+        _fail("--seed must be non-negative", code=2)
+
+    selected = _select_modules(module_ids, category, all_modules, exclude_ids)
+    if selected:
+        _generate_modules(
+            selected,
+            configuration,
+            output=output,
+            seed=resolved_seed,
+            force=force,
+            json_output=json_output,
+            external_target=external_target,
+        )
+        return
+
+    _generate_foundation(
+        configuration,
+        output=output,
+        title=title,
+        text=text,
+        seed=resolved_seed,
+        force=force,
+        json_output=json_output,
+    )
+
+
+@modules_app.command("list")
+def modules_list(
+    category: str | None = typer.Option(None, "--category", help="Filter by module category."),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    try:
+        modules = _registry().list(category=category)
+    except ModuleSelectionError as exc:
+        _fail(str(exc), code=2)
+    if json_output:
+        _json(
+            {
+                "count": len(modules),
+                "category": category,
+                "modules": [module.to_dict() for module in modules],
+            }
+        )
+        return
+    _print_module_rows(_module_rows(modules))
+
+
+@modules_app.command("info")
+def modules_info(
+    module_id: str = typer.Argument(..., help="Module ID such as PDF-ACTION-001."),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    try:
+        module = _registry().get(module_id)
+    except ModuleSelectionError as exc:
+        _fail(str(exc), code=2)
+    if json_output:
+        _json(module.to_dict())
+    else:
+        _print_module_info(module)
+
+
+@modules_app.command("categories")
+def modules_categories(
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    categories = _registry().categories()
+    if json_output:
+        _json({"categories": list(categories)})
+        return
+    for category in categories:
+        count = len(_registry().list(category=category))
+        typer.echo(f"{category}: {count}")
+
+
 def _print_validation(result: ValidationResult, *, json_output: bool) -> None:
     if json_output:
         return
@@ -347,7 +722,7 @@ def _print_validation(result: ValidationResult, *, json_output: bool) -> None:
         typer.echo(f"  {issue.severity}: {issue.code}: {issue.message}")
 
 
-@app.command()
+@app.command(help="Validate PDF structure without opening or executing the document.")
 def validate(
     ctx: typer.Context,
     path: Path = typer.Argument(
@@ -360,8 +735,6 @@ def validate(
         False, "--json", metavar="", help="Emit machine-readable JSON."
     ),
 ) -> None:
-    """Validate PDF structure without opening or executing the document."""
-
     state = _state(ctx)
     results: list[ValidationResult] = []
     errors: list[str] = []
@@ -417,6 +790,168 @@ def validate(
         raise typer.Exit(1)
 
 
+def _print_transformation_rows(transformations: tuple[Any, ...]) -> None:
+    for transformation in transformations:
+        manifest = transformation.manifest
+        typer.echo(
+            f"{manifest.level}  {manifest.id:<28}  {manifest.name} [{manifest.validity_expected}]"
+        )
+
+
+@app.command(help="Transform a PDF through a deterministic transformation pipeline.")
+def transform(
+    ctx: typer.Context,
+    input_path: Path | None = typer.Argument(
+        None,
+        exists=True,
+        readable=True,
+        help="Input PDF file.",
+    ),
+    level: int | None = typer.Option(
+        None,
+        "--level",
+        "-l",
+        help="Transformation level: 0 (identity), 1, 2, 3 or 4 (malformed). Defaults to 1.",
+    ),
+    transformation_ids: list[str] | None = typer.Option(
+        None,
+        "--transform",
+        "-t",
+        help="Transformation ID to apply. Repeat the option or use a comma-separated list.",
+    ),
+    seed: int | None = typer.Option(None, "--seed", help="Deterministic pipeline seed."),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output file or directory. Defaults to the configured output directory.",
+    ),
+    force: bool = typer.Option(
+        False, "--force", metavar="", help="Replace an existing output file."
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+    validate_output: bool = typer.Option(
+        True,
+        "--validate/--no-validate",
+        help="Validate the transformed bytes and classify the result.",
+    ),
+    list_transformations: bool = typer.Option(
+        False, "--list", metavar="", help="List available transformations and exit."
+    ),
+) -> None:
+    state = _state(ctx)
+    configuration = state.config
+
+    if list_transformations:
+        transformations = _transformation_registry().all()
+        if json_output:
+            _json(_transformation_registry().summary())
+        else:
+            _print_transformation_rows(transformations)
+        return
+
+    if input_path is None:
+        _fail("an input PDF is required unless --list is used", code=2)
+    if not input_path.is_file():
+        _fail(f"not a file: {input_path}", code=2)
+
+    resolved_seed = configuration.seed if seed is None else seed
+    if resolved_seed < 0:
+        _fail("--seed must be non-negative", code=2)
+
+    ids = [item for value in (transformation_ids or []) for item in value.split(",") if item]
+    if ids and level is not None:
+        _fail("choose either --transform or --level, not both", code=2)
+    resolved_level = 1 if level is None else level
+    try:
+        selected = _transformation_registry().select(
+            ids,
+            level=None if ids else resolved_level,
+        )
+    except TransformationSelectionError as exc:
+        _fail(str(exc), code=2)
+
+    try:
+        source = input_path.read_bytes()
+    except OSError as exc:
+        _fail(f"cannot read {input_path}: {exc}")
+
+    try:
+        result = apply_pipeline(
+            source,
+            selected,
+            seed=resolved_seed,
+            validate=validate_output,
+            max_bytes=configuration.max_artifact_bytes,
+        )
+    except (PdfLoadError, ValueError, TypeError) as exc:
+        _fail(f"cannot transform {input_path}: {exc}")
+
+    default_filename = (
+        f"{safe_slug(input_path.stem)}-transformed.pdf"
+        if ids
+        else f"{safe_slug(input_path.stem)}-level{resolved_level}.pdf"
+    )
+    target = (
+        configuration.output_dir / default_filename
+        if output is None
+        else resolve_output_path(output, default_filename)
+    )
+    written = _write_artifact(
+        target,
+        result.data,
+        configuration=configuration,
+        force=force,
+    )
+
+    status = "ok" if result.success or not validate_output else "failed"
+    payload = {
+        "status": status,
+        "input": str(input_path),
+        "path": str(written),
+        "sha256": result.output_sha256,
+        "input_sha256": result.input_sha256,
+        "size": len(result.data),
+        "seed": resolved_seed,
+        "level": None if ids else resolved_level,
+        "transformations": list(result.transformation_ids),
+        "expected_validity": result.expected_validity,
+        "validity_status": result.validity_status,
+        "semantic_equivalence_expected": result.semantic_equivalence_expected,
+        "validation": result.validation.to_dict() if result.validation else None,
+        "notes": list(result.notes),
+    }
+    _log.info(
+        "transformed PDF",
+        extra={
+            "dh_path": str(written),
+            "dh_size": len(result.data),
+            "dh_sha256": result.output_sha256,
+            "dh_validity": result.validity_status,
+        },
+    )
+
+    if json_output:
+        _json(payload)
+    else:
+        typer.echo(f"transformed: {written}")
+        typer.echo(f"sha256:      {result.output_sha256}")
+        typer.echo(f"size:        {len(result.data)} bytes")
+        typer.echo(f"transforms:  {', '.join(result.transformation_ids)}")
+        typer.echo(f"validity:    {result.validity_status} (expected {result.expected_validity})")
+        if not validate_output:
+            typer.echo("validation:  skipped")
+        elif result.validation is not None:
+            typer.echo(f"validation:  {'valid' if result.validation.valid else 'invalid'}")
+        else:
+            typer.echo("validation:  skipped")
+
+    if validate_output and not result.success:
+        raise typer.Exit(1)
+
+
 @config_app.command("show")
 def config_show(
     ctx: typer.Context,
@@ -424,8 +959,6 @@ def config_show(
         False, "--json", metavar="", help="Emit machine-readable JSON."
     ),
 ) -> None:
-    """Show the resolved configuration."""
-
     state = _state(ctx)
     values = state.config.to_dict()
     if json_output:
@@ -439,8 +972,6 @@ def config_show(
 
 @config_app.command("path")
 def config_path(ctx: typer.Context) -> None:
-    """Show the configuration file in use, if any."""
-
     state = _state(ctx)
     if state.config.config_path is None:
         typer.echo("no configuration file found")

@@ -1,5 +1,3 @@
-"""Tests for xref construction and document serialization."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -48,8 +46,8 @@ def test_trailer_contains_root_info_and_identifier() -> None:
     assert isinstance(table.trailer.get("Info"), PdfReference)
     file_id = table.trailer.get("ID")
     assert file_id is not None
-    assert len(file_id.items) == 2  # type: ignore[union-attr]
-    assert file_id.items[0] == file_id.items[1]  # type: ignore[union-attr]
+    assert len(file_id.items) == 2
+    assert file_id.items[0] == file_id.items[1]
 
 
 def test_document_requires_root() -> None:
@@ -121,7 +119,7 @@ def test_xref_table_free_entries() -> None:
     assert b"0000000010 00000 n" in xref
     assert b"0000000040 00000 n" in xref
     assert xref.count(b" f ") == 2
-    # Object 0 points at the next free object (2), which ends the free list.
+
     assert b"0000000002 65535 f" in xref
     assert b"0000000000 65535 f" in xref
 

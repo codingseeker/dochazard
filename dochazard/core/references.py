@@ -1,5 +1,3 @@
-"""Helpers for walking and checking indirect object references."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -24,14 +22,11 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class InvalidReference:
-    """A reference that does not resolve to a matching indirect object."""
-
     source: str
     reference: PdfReference
 
 
 def iter_references(obj: PdfObject) -> Iterator[PdfReference]:
-    """Yield every reference contained in an object graph."""
 
     if isinstance(obj, PdfReference):
         yield obj
@@ -48,7 +43,6 @@ def iter_references(obj: PdfObject) -> Iterator[PdfReference]:
 def iter_object_references(
     objects: Mapping[int, IndirectObject],
 ) -> Iterator[tuple[str, PdfReference]]:
-    """Yield ``(source, reference)`` pairs for all indirect objects."""
 
     for number in sorted(objects):
         obj = objects[number]
@@ -60,7 +54,6 @@ def check_references(
     objects: Mapping[int, IndirectObject],
     extra: Iterable[tuple[str, PdfReference]] = (),
 ) -> list[InvalidReference]:
-    """Return all references that do not resolve to an existing object."""
 
     invalid: list[InvalidReference] = []
     for source, reference in [*iter_object_references(objects), *extra]:

@@ -1,5 +1,3 @@
-"""Integration test for generation, validation and optional external tools."""
-
 from __future__ import annotations
 
 import shutil
