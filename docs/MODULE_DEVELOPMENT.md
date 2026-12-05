@@ -77,8 +77,7 @@ def generate_uri(context: ModuleContext) -> bytes:
     annotation = link_annotation(
         (72, 680, 320, 710),
         action_dictionary=uri_action(
-            context.external_target
-            or "https://example.invalid/dochazard/action-uri"
+            context.external_target or "https://example.invalid/dochazard/action-uri"
         ),
     )
     assembly.add_annotation(page_ref, annotation)
