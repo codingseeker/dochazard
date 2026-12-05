@@ -1,0 +1,104 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+wheels/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python tooling
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml/
+
+# IDEs and editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Local configuration
+dochazard.local.yaml
+dochazard.local.yml
+config.local.yaml
+config.local.yml
+
+# Generated PDF artifacts
+artifacts/
+generated/
+output/
+*.pdf
+
+# Campaign execution results
+results/
+campaigns/output/
+campaign-results/
+reports/generated/
+
+# Callback and runtime data
+logs/
+*.log
+*.pid
+*.sock
+*.sqlite3
+*.db
+
+# Temporary files
+tmp/
+temp/
+.cache/
+*.tmp
+*.bak
+*.old
+
+# Fuzzing and crash artifacts
+crashes/
+hangs/
+corpus/generated/
+fuzz-output/
+
+# Profiling
+.prof
+*.prof
+*.py,cover
+
+# Documentation build output
+site/
+docs/_build/
+
+# OS-specific
+Thumbs.db
+Desktop.ini
+
+# Optional dependency/build caches
+.pyright/
+.mutagen_cache/
+todo.md

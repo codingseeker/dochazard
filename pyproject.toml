@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dochazard"
+version = "0.1.0"
+description = "Offensive PDF security testing and research framework"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "DocHazard contributors" }]
+keywords = ["pdf", "security", "penetration-testing", "research", "ssrf"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+]
+dependencies = [
+    "typer>=0.12,<1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "hypothesis>=6.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "build>=1.2",
+]
+
+[project.scripts]
+dochazard = "dochazard.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/DocHazard/DocHazard"
+Documentation = "https://github.com/DocHazard/DocHazard/tree/main/docs"
+
+[tool.setuptools.packages.find]
+include = ["dochazard*"]
+
+[tool.setuptools.package-data]
+dochazard = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "integration: tests that exercise several components together",
+    "property: property-based tests using Hypothesis",
+    "regression: tests that pin previously observed behaviour",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Typer's public API intentionally uses calls in argument defaults.
+"dochazard/cli.py" = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["dochazard"]
+warn_unused_ignores = true
