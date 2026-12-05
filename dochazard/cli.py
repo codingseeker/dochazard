@@ -6,15 +6,28 @@ import platform
 import shutil
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
 import typer
 
 from dochazard import APP_NAME, __version__
+from dochazard.callback import (
+    CallbackClient,
+    CallbackConfig,
+    CallbackEvent,
+    CallbackEventStore,
+    LocalCallbackReceiver,
+    make_correlation_id,
+)
+from dochazard.campaign import CampaignConfig, load_campaign
+from dochazard.campaign.engine import run_campaign
+from dochazard.campaign.result import CampaignResult
 from dochazard.config import Config, ConfigError, load_config
 from dochazard.core.loader import PdfLoadError
 from dochazard.core.validation import ValidationResult, validate_pdf_bytes, validate_pdf_file
+from dochazard.differential import compare_processor_results
 from dochazard.generators.base import DocumentSpec, generate_minimal_pdf
 from dochazard.modules.manifest import Module, ModuleContext
 from dochazard.modules.registry import (
@@ -26,6 +39,8 @@ from dochazard.modules.validation import (
     ModuleValidationResult,
     validate_module_artifact,
 )
+from dochazard.processors import create_processor_manager
+from dochazard.reports import build_json_report, build_markdown_report
 from dochazard.transforms.pipeline import apply_pipeline
 from dochazard.transforms.registry import (
     TransformationRegistry,
@@ -61,8 +76,16 @@ app = typer.Typer(
 )
 config_app = typer.Typer(help="Inspect DocHazard configuration.")
 modules_app = typer.Typer(help="List and inspect PDF security test modules.")
+callback_app = typer.Typer(help="Run local callback receivers and send controlled callback events.")
+campaign_app = typer.Typer(help="Create, run and report on DocHazard campaigns.")
+targets_app = typer.Typer(help="List and check configured PDF target processors.")
+differential_app = typer.Typer(help="Compare PDF processor results and document structures.")
 app.add_typer(config_app, name="config")
 app.add_typer(modules_app, name="modules")
+app.add_typer(callback_app, name="callback")
+app.add_typer(campaign_app, name="campaign")
+app.add_typer(targets_app, name="targets")
+app.add_typer(differential_app, name="differential")
 
 
 @dataclass(slots=True)
@@ -97,6 +120,12 @@ def _registry() -> ModuleRegistry:
 
 def _transformation_registry() -> TransformationRegistry:
     return get_transformation_registry()
+
+
+_callback_store = CallbackEventStore()
+_callback_client = CallbackClient()
+_callback_receiver: LocalCallbackReceiver | None = None
+_last_campaign_result: CampaignResult | None = None
 
 
 def _module_rows(modules: tuple[Module, ...]) -> list[dict[str, Any]]:
@@ -977,3 +1006,284 @@ def config_path(ctx: typer.Context) -> None:
         typer.echo("no configuration file found")
     else:
         typer.echo(str(state.config.config_path))
+
+
+@callback_app.command("start")
+def callback_start(
+    ctx: typer.Context,
+    host: str = typer.Option("127.0.0.1", "--host", help="Local callback receiver host."),
+    port: int = typer.Option(8080, "--port", help="Local callback receiver port."),
+) -> None:
+    global _callback_receiver
+    receiver = LocalCallbackReceiver(
+        config=CallbackConfig(base_url=f"http://{host}:{port}/callback", host=host, port=port),
+        store=_callback_store,
+    )
+    address = receiver.start()
+    _callback_receiver = receiver
+    typer.echo(f"listening: {address}")
+    receiver.wait()
+    receiver.stop()
+    _callback_receiver = None
+
+
+@callback_app.command("stop")
+def callback_stop() -> None:
+    global _callback_receiver
+    if _callback_receiver is None:
+        typer.echo("callback receiver is not running")
+        return
+    _callback_receiver.stop()
+    _callback_receiver = None
+
+
+@callback_app.command("events")
+def callback_events(
+    ctx: typer.Context,
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    state = _state(ctx)
+    del state
+    events = _callback_store.list()
+    if json_output:
+        _json({"events": [event.to_dict() for event in events]})
+        return
+    for event in events:
+        typer.echo(f"{event.event_id} {event.module_id} {event.status} {event.correlation_id}")
+
+
+@callback_app.command("send")
+def callback_send(
+    campaign_id: str = typer.Option(..., help="Campaign identifier."),
+    module_id: str = typer.Option(..., help="Module identifier."),
+    artifact_sha256: str = typer.Option(..., help="Artifact SHA-256."),
+    url: str = typer.Option(..., help="Callback endpoint URL."),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    event = CallbackEvent(
+        event_id=f"evt-{module_id}-{artifact_sha256[:12]}",
+        campaign_id=campaign_id,
+        module_id=module_id,
+        artifact_sha256=artifact_sha256,
+        correlation_id=make_correlation_id(
+            seed=0,
+            campaign_id=campaign_id,
+            module_id=module_id,
+            artifact_sha256=artifact_sha256,
+        ),
+        timestamp=datetime.now(UTC).isoformat(),
+        method="POST",
+        url=url,
+        status="pending",
+    )
+    sent = _callback_client.send(event, CallbackConfig(base_url=url, network_enabled=True))
+    _callback_store.add(sent)
+    payload = sent.to_dict()
+    if json_output:
+        _json(payload)
+    else:
+        typer.echo(f"event: {sent.event_id}")
+        typer.echo(f"module: {sent.module_id}")
+        typer.echo(f"status: {sent.status}")
+
+
+@campaign_app.command("create")
+def campaign_create(
+    name: str = typer.Option(..., help="Campaign name."),
+    campaign_id: str = typer.Option(..., help="Campaign identifier."),
+    modules: str = typer.Option("PDF-ACTION-001", help="Comma-separated module IDs."),
+    output: Path = typer.Option(..., "--output", "-o", help="Campaign configuration file."),
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    config = CampaignConfig(
+        name=name,
+        campaign_id=campaign_id,
+        modules=tuple(item for item in modules.split(",") if item),
+        callback=CallbackConfig(base_url="http://127.0.0.1:8080/callback"),
+    )
+    payload = config.to_dict()
+    output.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    if json_output:
+        _json(payload)
+    else:
+        typer.echo(f"campaign: {campaign_id}")
+        typer.echo(f"modules: {len(config.modules)}")
+
+
+@campaign_app.command("run")
+def campaign_run(
+    ctx: typer.Context,
+    config: Path = typer.Option(
+        ..., "--config", "-c", exists=True, readable=True, help="Campaign configuration file."
+    ),
+) -> None:
+    state = _state(ctx)
+    del state
+    campaign = load_campaign(config)
+    result = run_campaign(
+        campaign,
+        registry=get_registry(),
+        callback_store=_callback_store,
+        callback_client=_callback_client,
+        processor_manager=create_processor_manager(),
+    )
+    global _last_campaign_result
+    _last_campaign_result = result
+    if result.status == "failed":
+        raise typer.Exit(code=1)
+    _json(result.to_dict())
+
+
+@campaign_app.command("status")
+def campaign_status(ctx: typer.Context) -> None:
+    state = _state(ctx)
+    del state
+    if _last_campaign_result is None:
+        _fail("no campaign result is available", code=2)
+    _json(_last_campaign_result.to_dict())
+
+
+@campaign_app.command("report")
+def campaign_report(
+    ctx: typer.Context,
+    config: Path = typer.Option(
+        ..., "--config", "-c", exists=True, readable=True, help="Campaign configuration file."
+    ),
+    format: str = typer.Option("markdown", "--format", help="Report format: json or markdown."),
+) -> None:
+    state = _state(ctx)
+    del state
+    campaign = load_campaign(config)
+    result = run_campaign(
+        campaign,
+        registry=get_registry(),
+        callback_store=_callback_store,
+        callback_client=_callback_client,
+        processor_manager=create_processor_manager(),
+    )
+    global _last_campaign_result
+    _last_campaign_result = result
+    report = build_json_report(
+        campaign_result=result,
+        campaign=campaign,
+        project_version=__version__,
+    )
+    if format == "json":
+        _json(report)
+    else:
+        typer.echo(build_markdown_report(report))
+
+
+@targets_app.command("list")
+def targets_list(
+    ctx: typer.Context,
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    state = _state(ctx)
+    del state
+    manager = create_processor_manager()
+    specs = manager.list()
+    if json_output:
+        _json(
+            {
+                "processors": [
+                    {
+                        "name": spec.name,
+                        "executable": spec.executable,
+                        "supported_operations": list(spec.supported_operations),
+                        "timeout_seconds": spec.timeout_seconds,
+                        "max_output_bytes": spec.max_output_bytes,
+                    }
+                    for spec in specs
+                ]
+            }
+        )
+        return
+    for spec in specs:
+        status = "available" if manager.check(spec.name) else "missing"
+        typer.echo(f"{spec.name}: {status}")
+
+
+@targets_app.command("check")
+def targets_check(
+    ctx: typer.Context,
+    json_output: bool = typer.Option(
+        False, "--json", metavar="", help="Emit machine-readable JSON."
+    ),
+) -> None:
+    state = _state(ctx)
+    del state
+    manager = create_processor_manager()
+    results = []
+    for spec in manager.list():
+        results.append(
+            {
+                "name": spec.name,
+                "available": manager.check(spec.name),
+                "supported_operations": list(spec.supported_operations),
+            }
+        )
+    if json_output:
+        _json({"processors": results})
+        return
+    for result in results:
+        typer.echo(f"{result['name']}: {'available' if result['available'] else 'missing'}")
+
+
+@app.command(help="Build a JSON or Markdown campaign report.")
+def report(
+    ctx: typer.Context,
+    config: Path = typer.Option(
+        ..., "--config", "-c", exists=True, readable=True, help="Campaign configuration file."
+    ),
+    format: str = typer.Option("markdown", "--format", help="Report format: json or markdown."),
+) -> None:
+    state = _state(ctx)
+    del state
+    campaign = load_campaign(config)
+    result = run_campaign(
+        campaign,
+        registry=get_registry(),
+        callback_store=_callback_store,
+        callback_client=_callback_client,
+        processor_manager=create_processor_manager(),
+    )
+    global _last_campaign_result
+    _last_campaign_result = result
+    report_payload = build_json_report(
+        campaign_result=result,
+        campaign=campaign,
+        project_version=__version__,
+    )
+    if format == "json":
+        _json(report_payload)
+    else:
+        typer.echo(build_markdown_report(report_payload))
+
+
+@app.command(name="differential", help="Compare PDF processor results and document structures.")
+def differential_run(
+    ctx: typer.Context,
+    artifact: Path = typer.Argument(..., exists=True, readable=True, help="Artifact PDF file."),
+    processors: str = typer.Option("pdfinfo", help="Comma-separated processor names."),
+    operation: str = typer.Option("info", help="Processor operation."),
+) -> None:
+    state = _state(ctx)
+    del state
+    manager = create_processor_manager()
+    results = []
+    for name in [item for item in processors.split(",") if item]:
+        if not manager.check(name):
+            continue
+        result = manager.run(name, str(artifact), operation)
+        results.append(result)
+    comparison = compare_processor_results(tuple(results))
+    _json(comparison.to_dict())
