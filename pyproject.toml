@@ -39,8 +39,9 @@ dev = [
 dochazard = "dochazard.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/DocHazard/DocHazard"
-Documentation = "https://github.com/DocHazard/DocHazard/tree/main/docs"
+Homepage = "https://github.com/codingseeker/dochazard"
+Documentation = "https://github.com/codingseeker/dochazard/tree/main/docs"
+Repository = "https://github.com/codingseeker/dochazard"
 
 [tool.setuptools.packages.find]
 include = ["dochazard*"]
