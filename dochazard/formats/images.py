@@ -134,7 +134,7 @@ class PngAdapter(BaseFormatAdapter):
             chunks.append(record)
             if not crc_ok:
                 findings.append(
-                    warning(
+                    error(
                         "png-crc-mismatch",
                         f"chunk {chunk_type!r} CRC does not match",
                         location=f"offset {position}",

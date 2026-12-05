@@ -1,17 +1,19 @@
 # DocHazard
 
-**Offensive PDF security testing and research framework.**
+**Offensive document security testing and research framework.**
 
 DocHazard is a modular toolkit for generating, transforming, validating, and
-evaluating PDF security test cases. It is intended for authorized penetration
-tests, lab research, parser-differential studies, and controlled assessments of
-PDF readers and document-processing pipelines.
+evaluating security test cases for document and file formats. The stable 1.0.0
+release includes the PDF foundation, a multi-format inspection/validation layer,
+the 40-module PDF security test library, the transformation engine, controlled
+callback infrastructure, campaign execution, processor adapters, reporting, and
+parser-differential comparison.
 
-> **Status: 1.0.0 — Stable release.** This release includes the PDF foundation,
-> the 40-module security test library, the transformation engine, controlled
-> callback infrastructure, campaign execution, processor adapters, JSON and
-> Markdown reporting, and parser-differential comparison. The CLI and module API
-> are stable for the implemented feature set.
+> **Status: 1.0.0 — Stable release.** PDF generation/transform/campaign workflows
+> are stable for the implemented feature set. Multi-format support currently
+> provides detection, structural/security inspection, validation, manifests, and
+> differential/report integration for the formats listed below; it does not claim
+> full format-specification rendering or repair.
 
 ## Authorized use only
 
@@ -52,6 +54,12 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.
   `mutool`.
 - JSON and Markdown reporting from actual campaign results.
 - Parser-differential comparison of processor results and document structures.
+- Multi-format adapter registry with content-signature detection, extension/MIME
+  comparison, inspection, structural/security validation, and capability metadata.
+- Format support for PDF, PNG, JPEG, GIF, WebP, TIFF, BMP, TXT, Markdown, HTML,
+  XML, SVG, RTF, DOCX, PPTX, XLSX, ODT, ODS, ODP, EPUB, GZIP, and TAR.
+- Deterministic format fixtures, mutations, format-specific transforms/manifests,
+  and differential/report integration.
 - TOML configuration plus environment overrides.
 - Text and JSON structured logging.
 - Atomic output writes that refuse to overwrite files unless `--force` is used.
@@ -61,16 +69,35 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.
 
 Requires Python 3.12 or newer.
 
+From a local checkout:
+
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -e .
+python -m pip install --upgrade pip
+python -m pip install -e .
 ```
 
 For development tools:
 
 ```bash
-pip install -e '.[dev]'
+python -m pip install -e '.[dev]'
+```
+
+From a built wheel (clean-environment smoke test flow):
+
+```bash
+python3 -m venv .venv-wheel
+. .venv-wheel/bin/activate
+python -m pip install --upgrade pip
+python -m pip install dist/dochazard-1.0.0-py3-none-any.whl
+dochazard --version
+```
+
+From PyPI (when the release is published):
+
+```bash
+python -m pip install dochazard
 ```
 
 Optional external validators such as `pdfinfo` are detected by `dochazard
@@ -153,6 +180,15 @@ dochazard targets check
 dochazard differential --artifact ./artifacts/pdf-action-001.pdf --processors pdfinfo --json
 ```
 
+Inspect supported formats and detect/inspect files:
+
+```bash
+dochazard formats list
+dochazard detect ./sample.docx
+dochazard inspect ./sample.docx
+dochazard processors list
+```
+
 Machine-readable output:
 
 ```bash
@@ -171,6 +207,9 @@ Commands:
   modules list               List modules, optionally filtered by category.
   modules info               Show module metadata.
   modules categories         Show categories and counts.
+  formats list               List registered format adapters and capabilities.
+  detect                     Detect file format by content signatures and compare signals.
+  inspect                    Inspect a file with the selected format adapter.
   generate                   Generate the foundation PDF or selected modules.
   transform                  Apply a transformation pipeline to a PDF.
   validate                   Validate PDF structure without opening the document.
@@ -184,6 +223,7 @@ Commands:
   campaign report            Build a campaign report.
   targets list               List configured processor adapters.
   targets check              Check processor availability.
+  processors list            List processor capability/compatibility matrix.
   report                     Build a JSON or Markdown campaign report.
   differential               Compare processor results and document structures.
   config show                Show the resolved configuration.
@@ -206,6 +246,16 @@ dochazard --verbose --log-format json doctor
 | Forms/XFA | 6 | `PDF-FORM-` | AcroForm text fields, field actions, SubmitForm, XFA, field/widget associations and malformed fields |
 | Embedded content | 6 | `PDF-EMBED-` | EmbeddedFiles trees, attachments, associated files, MIME and Unicode filename variations and malformed filespecs |
 | Metadata/XML | 6 | `PDF-METADATA-` | XMP streams, namespaces, internal entities, malformed XML, character references and namespace inconsistencies |
+
+## Format feature matrix
+
+| Format family | Formats | Detection | Inspection | Structural/security validation | Notes |
+|---|---|---:|---:|---:|---|
+| PDF | PDF | Yes | Yes | Yes | Existing PDF core/generator/transform support remains primary. |
+| Images | PNG, JPEG, GIF, WebP, TIFF, BMP | Yes | Yes | Yes (header/structure checks) | Metadata/structure inspection only; no pixel decode/rendering. BMP truncation validation has a known gap tracked in `todo.md`. |
+| Text/markup | TXT, Markdown, HTML, XML, SVG, RTF | Yes | Yes | Yes (format-specific) | Heuristic/structural parsers; no full HTML/CSS/CommonMark/RTF spec engines. |
+| Office/ODF/EPUB | DOCX, PPTX, XLSX, ODT, ODS, ODP, EPUB | Yes | Yes | Yes (package/structure/security checks) | ZIP/container inspection with bounded reads; no full Office/ODF rendering. |
+| Archives | GZIP, TAR | Yes | Yes | Yes | Bounded decompression/read limits; no extraction to disk. |
 
 Every module declares an ID, name, description, category, target feature,
 expected document and security behavior, safety classification, external

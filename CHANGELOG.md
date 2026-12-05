@@ -57,6 +57,16 @@ parser-differential comparison.
 - JSON and Markdown campaign reports built from actual campaign results.
 - Parser-differential comparison of processor results and document structures.
 - CLI commands for `callback`, `campaign`, `targets`, `report` and `differential`.
+- Multi-format adapter registry with content-signature detection and extension/MIME
+  comparison.
+- Format inspection/validation support for PDF, PNG, JPEG, GIF, WebP, TIFF, BMP,
+  TXT, Markdown, HTML, XML, SVG, RTF, DOCX, PPTX, XLSX, ODT, ODS, ODP, EPUB,
+  GZIP, and TAR.
+- Deterministic format fixtures, mutations, manifests, and format-specific
+  transforms/validation.
+- Normalized processor results, format-aware differential comparison, and
+  campaign/report provenance metrics.
+- CLI commands for `formats list`, `detect`, `inspect`, and `processors list`.
 
 ### Changed
 
@@ -76,6 +86,9 @@ parser-differential comparison.
 - Classic xref tables only; encrypted PDFs, incremental updates and xref
   streams are rejected by the loader.
 - Generated artifacts do not yet have a separate per-artifact manifest file.
+- Multi-format support is structural/security inspection oriented; it does not
+  provide full rendering/parsing engines or automated repair.
+- BMP truncation validation is currently incomplete (tracked in `todo.md`).
 
 ## [0.1.0] - 2026-12-05
 

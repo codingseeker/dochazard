@@ -286,7 +286,7 @@ def read_member(
                 return None
             with archive.open(info) as handle:
                 payload = handle.read(cap + 1)
-    except (KeyError, BadZipFile, OSError, RuntimeError, ValueError):
+    except (KeyError, BadZipFile, OSError, RuntimeError, ValueError, zlib.error):
         return None
     if len(payload) > cap:
         return None
